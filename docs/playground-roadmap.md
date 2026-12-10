@@ -51,3 +51,6 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - Expanded fullscreen fallback traps Tab focus, makes outside siblings inert, restores previous state on exit. Larger mobile control targets and narrower gutters; reduced motion and keyboard epoch step remain. Audio reset stops source and changes trigger paused redraw.
 - Production-build browser regression added using pinned CI-only Playwright (Chromium and WebKit emulation), plus export and cancellation tests. Browser/device results must be read from CI, not inferred. Physical mobile devices, real mic permission/device, sustained FPS and screen-reader checks remain manual.
 - Keep PR draft and production unchanged pending explicit approval.
+
+## Immersive fullscreen follow-up
+- Native element fullscreen and fixed viewport fallback show the existing canvas edge-to-edge, no toolbar, settings, presets, source controls or export UI. A single accessible exit icon is retained for touch users. Preserve canvas identity, renderer and control state; resize using the existing observer. Escape and focus restoration work in fallback; native browser Escape remains available. Browser chrome cannot be hidden on platforms without element fullscreen support. Browser regression covers all eight fallback routes and Chromium native fullscreen.
