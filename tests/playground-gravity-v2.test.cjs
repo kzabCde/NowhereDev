@@ -83,7 +83,7 @@ test("manual capacity, trimming and extreme inputs remain bounded with dense con
   const w=new GravityWorld();
   try{
     const oldest=w.spawn(0.5,0.5,0.02,0,0,MAX_BODIES).id;
-    for(let i=0;i<160;i++)w.spawn((i%10)/10,Math.floor(i/10)%10/10,0.02,0,0,MAX_BODIES);
+    for(let i=0;i<MAX_BODIES+60;i++)w.spawn((i%10)/10,Math.floor(i/10)%10/10,0.02,0,0,MAX_BODIES);
     assert.equal(w.count,MAX_BODIES);assert.ok(!w.bodies.some(b=>b.id===oldest));
     for(let i=0;i<90;i++)w.advance(1/60,{...DEFAULT_GRAVITY,gravity:i%2?3:-2});
     for(const b of w.bodies)assert.ok([b.x,b.y,b.vx,b.vy,b.angle].every(Number.isFinite)&&b.x>=0&&b.x<=1&&b.y>=0&&b.y<=1&&Math.abs(b.vx)<=4.00001&&Math.abs(b.vy)<=4.00001);
