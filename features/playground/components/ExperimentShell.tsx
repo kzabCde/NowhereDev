@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLanguage, type LocalizedText } from "@/components/providers/LanguageProvider";
 import { normalizeValue, normalizeValues, randomizeValues, type Parameter } from "../core/parameters";
 import { MAX_PRESETS, parsePresets, presetKey, serializePresets, type Preset } from "../core/presets";
-import type { RendererFactory } from "../core/runtime";
+import { frameInterval, type RendererFactory } from "../core/runtime";
+import ExportControls from "./ExportControls";
 import { useExperimentCanvas } from "../core/useExperimentCanvas";
 import ControlPanel from "./ControlPanel";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar, stepLabel }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText }) {
+export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void }) {
   const { language } = useLanguage();
   const th = language === "th";
   const [values, setValues] = useState(() => normalizeValues(schema, null));
@@ -26,7 +27,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
   const root = useRef<HTMLDivElement>(null);
   const fullButton = useRef<HTMLButtonElement>(null);
   const wasFull = useRef(false);
-  const { canvasRef, error, interact, stepOnce } = useExperimentCanvas(factory, values, playing, resetToken);
+  const { canvasRef, error, interact, stepOnce } = useExperimentCanvas(factory, values, playing, resetToken, frameInterval(slug), revision);
 
   useEffect(() => {
     try { setPresets(parsePresets(localStorage.getItem(presetKey(slug)), schema)); }
@@ -56,9 +57,33 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
     if (!expanded) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { setExpanded(false); fullButton.current?.focus(); } };
+    const node = root.current;
+    if (!node) { document.body.style.overflow = previous; return; }
+    const siblings: {element: HTMLElement; inert: boolean}[] = [];
+    for (let child: HTMLElement | null = node; child && child !== document.body; child = child.parentElement) {
+      for (const sibling of Array.from(child.parentElement?.children ?? [])) {
+        if (sibling !== child && sibling instanceof HTMLElement && !["SCRIPT","STYLE","LINK"].includes(sibling.tagName)) {
+          siblings.push({element:sibling,inert:sibling.inert}); sibling.inert = true;
+        }
+      }
+    }
+    fullButton.current?.focus();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); setExpanded(false); return; }
+      if (event.key !== "Tab") return;
+      const controls = Array.from(node.querySelectorAll<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex='0']")).filter(el=>el.getClientRects().length>0);
+      const first=controls[0],last=controls[controls.length-1];
+      if (!first || !last) { event.preventDefault(); return; }
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
     window.addEventListener("keydown", escape);
-    return () => { document.body.style.overflow = previous; window.removeEventListener("keydown", escape); };
+    return () => {
+      document.body.style.overflow = previous;
+      siblings.forEach(({element,inert})=>{element.inert=inert;});
+      window.removeEventListener("keydown", escape);
+      fullButton.current?.focus();
+    };
   }, [expanded]);
 
   async function toggleFullscreen() {
@@ -87,10 +112,10 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
   };
 
   return (
-    <div ref={root} className={`border border-border bg-background ${expanded ? "fixed inset-0 z-[100] overflow-y-auto p-3 sm:p-6" : ""} ${full ? "overflow-y-auto p-3 sm:p-6" : ""}`}>
+    <div ref={root} data-testid="experiment-workspace" role={expanded ? "dialog" : undefined} aria-modal={expanded ? true : undefined} aria-label={expanded ? (th ? "พื้นที่ทดลองเต็มจอ" : "Expanded experiment workspace") : undefined} className={`border border-border bg-background ${expanded ? "fixed inset-0 z-[100] overflow-y-auto p-3 sm:p-6" : ""} ${full ? "overflow-y-auto p-3 sm:p-6" : ""}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
         <button className={button} type="button" aria-pressed={playing && !reduced} disabled={reduced || error} onClick={() => setPlaying((value) => !value)}>{playing && !reduced ? (th ? "หยุดชั่วคราว" : "Pause") : (th ? "เล่น" : "Play")}</button>
-        <button className={button} type="button" onClick={() => { setValues(normalizeValues(schema, null)); setPlaying(false); setResetToken((token) => token + 1); }}>{th ? "รีเซ็ต" : "Reset"}</button>
+        <button className={button} type="button" onClick={() => { onReset?.(); setValues(normalizeValues(schema, null)); setPlaying(false); setResetToken((token) => token + 1); }}>{th ? "รีเซ็ต" : "Reset"}</button>
         <button className={button} type="button" onClick={() => setValues((current) => randomizeValues(schema, current))}>{th ? "สุ่มค่า" : "Randomize"}</button>
         <button ref={fullButton} className={button} type="button" aria-pressed={full || expanded} onClick={toggleFullscreen}>{full || expanded ? (th ? "ออกจากโหมดเต็มจอ" : "Exit fullscreen") : (th ? "เต็มจอ" : "Fullscreen")}</button>
         {interactive && <button className={button} type="button" disabled={error} onClick={() => interact.current()}>{th ? "โต้ตอบที่จุดกลาง" : "Interact at center"}</button>}
@@ -98,9 +123,10 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>
       {toolbar && <div className="border-b border-border p-3">{toolbar}</div>}
+      <div className="border-b border-border p-3"><ExportControls canvasRef={canvasRef} slug={slug} playing={playing&&!reduced} disabled={error} resetToken={resetToken}/></div>
       <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="relative min-w-0 bg-[#101315]">
-          <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${full || expanded ? "h-[55dvh]" : "h-[clamp(16rem,55vw,34rem)]"}`} />
+          <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${full || expanded ? "h-[clamp(14rem,50dvh,36rem)]" : "h-[clamp(15rem,55vw,34rem)]"}`} />
           {error && <div role="alert" className="absolute inset-0 grid place-content-center gap-3 bg-background p-6 text-center">
             <p>{th ? "ไม่สามารถแสดงผลได้" : "Renderer unavailable."}</p>
             <button type="button" className={button} onClick={() => setResetToken((token) => token + 1)}>{th ? "ลองใหม่" : "Retry"}</button>
@@ -111,7 +137,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
           <section className="space-y-3 border-t border-border pt-4">
             <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">{th ? "ค่าตั้งต้นในเครื่อง" : "Local presets"} ({presets.length}/{MAX_PRESETS})</h2>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); save(); }}>
-              <input aria-label={th ? "ชื่อค่าตั้งต้น" : "Preset name"} placeholder={th ? "ชื่อค่าตั้งต้น" : "Preset name"} maxLength={60} value={name} onChange={(event) => setName(event.currentTarget.value)} className="min-h-11 min-w-0 flex-1 border border-border bg-background px-3 text-sm" />
+              <input aria-label={th ? "ชื่อค่าตั้งต้น" : "Preset name"} placeholder={th ? "ชื่อค่าตั้งต้น" : "Preset name"} maxLength={60} value={name} onChange={(event) => setName(event.currentTarget.value)} className="min-h-11 min-w-0 flex-1 border border-border bg-background px-3 text-base sm:text-sm" />
               <button className={button} disabled={!loaded || !name.trim() || presets.length >= MAX_PRESETS}>{th ? "บันทึก" : "Save"}</button>
             </form>
             <ul className="space-y-2">

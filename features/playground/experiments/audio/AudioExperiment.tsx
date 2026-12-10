@@ -14,6 +14,8 @@ export default function AudioExperiment(){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState<"size"|"file"|"mic"|null>(null);
   const [name,setName]=useState("");
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{setRevision(v=>v+1);},[mode]);
   const request=useRef(0);
   const stop=()=>{request.current++;source.stop();setMode("demo");setBusy(false);setName("");setError(null);};
   useEffect(()=>{
@@ -52,7 +54,7 @@ export default function AudioExperiment(){
     {error&&<p role="alert" className="text-sm text-error">{error==="size"?(th?"เลือกไฟล์เสียงไม่เกิน 50 MB และไม่ว่างเปล่า":"Choose a nonempty audio file up to 50 MB."):error==="mic"?(th?"เปิดไมโครโฟนไม่ได้ ตรวจสอบสิทธิ์และ HTTPS":"Microphone unavailable. Check permission and HTTPS."):(th?"ไม่สามารถเล่นไฟล์เสียงนี้ได้":"This audio file could not be played.")}</p>}
   </div>;
   return <>
-    <ExperimentShell slug="audio" schema={audioSchema} factory={factory} toolbar={toolbar} />
+    <ExperimentShell slug="audio" schema={audioSchema} factory={factory} toolbar={toolbar} revision={revision} onReset={stop} />
     <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{th?"กด Play ใน Workspace เพื่อให้ภาพตอบสนองต่อเสียงแบบต่อเนื่อง ปุ่ม Pause หยุดเฉพาะภาพ ส่วน Stop source จะหยุดเสียงและปิดไมโครโฟน ไฟล์และเสียงประมวลผลในเครื่อง ไม่บันทึกหรือส่งขึ้นเซิร์ฟเวอร์ เมื่อซ่อนแท็บหรือออกจากหน้านี้จะหยุดแหล่งเสียง":"Press Play in the workspace for continuous audio-reactive visuals. Pause freezes visuals only; Stop source stops playback and releases the microphone. Audio is processed locally, not recorded or uploaded. Hiding the tab or leaving the page stops the source."}</p>
   </>;
 }

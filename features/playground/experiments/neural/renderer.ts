@@ -17,7 +17,7 @@ export function createNeuralRenderer(report:(metrics:Metrics)=>void):RendererFac
         }
         const steps=manualStep?1:delta>0?Number(values.steps):0;
         for(let i=0;i<steps&&network.epoch<MAX_EPOCHS;i++)metric=network.train(data,Number(values.rate));
-        if(lastReported<0||metric.epoch-lastReported>=8||manualStep||delta===0||metric.epoch===MAX_EPOCHS&&lastReported!==MAX_EPOCHS){
+        if(lastReported<0||metric.epoch-lastReported>=16||manualStep||delta===0||metric.epoch===MAX_EPOCHS&&lastReported!==MAX_EPOCHS){
           if(lastReported!==metric.epoch){report(metric);lastReported=metric.epoch;}
         }
         ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);

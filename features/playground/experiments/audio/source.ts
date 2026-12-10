@@ -14,9 +14,10 @@ export class AudioSource {
   stop(){
     this.generation++;
     this.mode="demo";
-    if(this.element){this.element.pause();this.element.removeAttribute("src");this.element.load();}
+    if(this.element){this.element.onended=null;this.element.onerror=null;this.element.pause();this.element.removeAttribute("src");this.element.load();}
     this.stream?.getTracks().forEach(track=>track.stop());
-    try{this.node?.disconnect();this.analyser?.disconnect();}catch{}
+    try{this.node?.disconnect();}catch{}
+    try{this.analyser?.disconnect();}catch{}
     if(this.context&&this.context.state!=="closed")void this.context.close().catch(()=>{});
     if(this.url)URL.revokeObjectURL(this.url);
     this.context=undefined;this.analyser=undefined;this.node=undefined;this.stream=undefined;this.element=undefined;this.url=undefined;

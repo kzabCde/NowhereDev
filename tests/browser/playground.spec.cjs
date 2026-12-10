@@ -1,0 +1,136 @@
+const {test,expect}=require("@playwright/test");
+const slugs=["fluid","formula","typography","particles","audio","gravity","shader","neural"];
+async function open(page,slug){
+  await page.goto("/playground/"+slug);
+  const shell=page.getByTestId("experiment-workspace");
+  await expect(shell).toBeVisible();
+  const canvas=shell.locator("canvas");
+  await expect.poll(()=>canvas.evaluate(el=>{
+    const ctx=el.getContext("2d");
+    return !!ctx&&el.width>0&&el.height>0&&ctx.getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data[3]===255;
+  })).toBe(true);
+  return {shell,canvas};
+}
+async function noOverflow(page){
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2)).toBe(true);
+}
+test("gallery filters, route links and bilingual navigation",async({page})=>{
+  await page.goto("/playground");const gallery=page.getByTestId("experiment-gallery");
+  await expect(gallery.locator("article")).toHaveCount(8);
+  await page.getByRole("button",{name:"Graphics",exact:false}).click();
+  await expect(gallery.locator("article")).toHaveCount(3);
+  await page.getByRole("button",{name:"All",exact:false}).click();
+  await expect(gallery.locator("article")).toHaveCount(8);
+  for(const slug of slugs)await expect(gallery.locator('a[href="/playground/'+slug+'"]')).toHaveCount(1);
+  await noOverflow(page);
+  await page.evaluate(()=>localStorage.setItem("nowheredev-language","th"));
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"สำรวจตามหมวดหมู่"})).toBeVisible();
+  await noOverflow(page);
+});
+for(const slug of slugs)test(slug+" renders, resets, changes controls and exports PNG",async({page})=>{
+  const errors=[];page.on("pageerror",e=>errors.push(e.message));
+  const {shell,canvas}=await open(page,slug);
+  await noOverflow(page);
+  await shell.getByRole("button",{name:"Randomize",exact:true}).click();
+  await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect.poll(()=>canvas.evaluate(el=>el.getContext("2d").getImageData(0,0,1,1).data[3])).toBe(255);
+  await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
+  const link=shell.getByRole("link",{name:"Download export"});
+  await expect(link).toBeVisible();
+  const metadata=await link.evaluate(async el=>{
+    const blob=await (await fetch(el.href)).blob();
+    return {type:blob.type,size:blob.size,signature:Array.from(new Uint8Array(await blob.slice(0,8).arrayBuffer()))};
+  });
+  expect(metadata.type).toBe("image/png");expect(metadata.size).toBeGreaterThan(100);
+  expect(metadata.signature).toEqual([137,80,78,71,13,10,26,10]);
+  expect(errors).toEqual([]);
+});
+test("presets persist, load and delete",async({page})=>{
+  const {shell}=await open(page,"typography");
+  const text=shell.getByLabel("Your text",{exact:true});
+  await text.fill("NOWHERE สวัสดี");
+  await shell.getByLabel("Preset name").fill("E2E sample");
+  await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();
+  const workspace=page.getByTestId("experiment-workspace");
+  await workspace.getByRole("button",{name:"E2E sample",exact:true}).click();
+  await expect(workspace.getByLabel("Your text",{exact:true})).toHaveValue("NOWHERE สวัสดี");
+  await workspace.getByRole("button",{name:"Delete E2E sample"}).click();
+  await expect(workspace.getByRole("button",{name:"E2E sample",exact:true})).toHaveCount(0);
+});
+test("fullscreen fallback restores keyboard focus and outside inert state",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell}=await open(page,"formula");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"Expanded experiment workspace"})).toBeVisible();
+  expect(await page.evaluate(()=>document.querySelector("header").inert)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(shell.getByRole("button",{name:"Fullscreen",exact:true})).toBeFocused();
+  expect(await page.evaluate(()=>document.querySelector("header").inert)).toBe(false);
+});
+test("reduced motion blocks animation but allows neural epoch step",async({page})=>{
+  await page.emulateMedia({reducedMotion:"reduce"});
+  const {shell}=await open(page,"neural");
+  await expect(shell.getByRole("button",{name:"Play",exact:true})).toBeDisabled();
+  await shell.getByRole("button",{name:"Train 1 epoch"}).click();
+  await expect(shell.getByText("1/5000",{exact:true})).toBeVisible();
+});
+test("gravity pointer tap spawns and cancellation does not spawn",async({page})=>{
+  const {shell,canvas}=await open(page,"gravity");
+  // Capture the label drawn by the real renderer without replacing its drawing.
+  await canvas.evaluate(el=>{const ctx=el.getContext("2d"),original=ctx.fillText.bind(ctx);ctx.fillText=(text,...args)=>{el.dataset.bodyCount=String(text);return original(text,...args);};});
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-body-count","9/60 BODIES");
+  await canvas.dispatchEvent("pointerdown",{pointerId:91,button:0,clientX:100,clientY:100});
+  await canvas.dispatchEvent("pointercancel",{pointerId:91});
+  await expect(canvas).toHaveAttribute("data-body-count","9/60 BODIES");
+  await canvas.scrollIntoViewIfNeeded();
+  await canvas.tap({position:{x:80,y:80}}).catch(()=>canvas.click({position:{x:80,y:80}}));
+  await expect(canvas).toHaveAttribute("data-body-count","10/60 BODIES");
+});
+test("video capture downloads a nonempty supported container or reports unsupported",async({page})=>{
+  const {shell,canvas}=await open(page,"formula");
+  const supported=await canvas.evaluate(el=>typeof el.captureStream==="function"&&typeof MediaRecorder!=="undefined"&&["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm","video/mp4"].some(t=>MediaRecorder.isTypeSupported(t)));
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  const record=shell.getByRole("button",{name:"Record video"});
+  if(!supported){await expect(record).toBeDisabled();return;}
+  await record.click();
+  await canvas.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1200);
+  await shell.getByRole("button",{name:"Stop recording"}).click();
+  const link=shell.getByRole("link",{name:"Download export"});
+  await expect(link).toBeVisible();
+  const data=await link.evaluate(async el=>{const b=await(await fetch(el.href)).blob();return {type:b.type,size:b.size,name:el.download};});
+  expect(data.size).toBeGreaterThan(100);
+  expect(data.type).toMatch(/^video\/(webm|mp4)/);
+  expect(data.name).toMatch(/\.(webm|mp4)$/);
+});
+test("audio microphone permission and reset release real browser fake-device tracks",async({page,browserName,context})=>{
+  test.skip(browserName!=="chromium","Fake microphone device configured only for Chromium");
+  await context.grantPermissions(["microphone"]);
+  await page.addInitScript(()=>{
+    const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia=async(...args)=>{const stream=await get(...args);window.__testMic=stream;return stream;};
+  });
+  const {shell}=await open(page,"audio");
+  await shell.getByRole("button",{name:"Enable microphone"}).click();
+  await expect(shell.getByText("Microphone active (no speaker monitoring)")).toBeVisible();
+  expect(await page.evaluate(()=>window.__testMic.getTracks().every(t=>t.readyState==="live"))).toBe(true);
+  await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.__testMic.getTracks().every(t=>t.readyState==="ended"))).toBe(true);
+});
+test("offscreen heavy canvas stops drawing and resumes on return",async({page})=>{
+  const {shell,canvas}=await open(page,"fluid");
+  await canvas.evaluate(el=>{const c=el.getContext("2d"),draw=c.drawImage.bind(c);el.dataset.draws="0";c.drawImage=(...args)=>{el.dataset.draws=String(Number(el.dataset.draws)+1);return draw(...args);};});
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await canvas.scrollIntoViewIfNeeded();
+  await expect.poll(()=>canvas.evaluate(el=>Number(el.dataset.draws))).toBeGreaterThan(3);
+  await page.evaluate(()=>{document.body.style.paddingBottom="1500px";window.scrollTo(0,document.documentElement.scrollHeight);});
+  await page.waitForTimeout(500);
+  const count=await canvas.evaluate(el=>Number(el.dataset.draws));
+  await page.waitForTimeout(500);
+  expect(await canvas.evaluate(el=>Number(el.dataset.draws))).toBe(count);
+  await canvas.scrollIntoViewIfNeeded();
+  await expect.poll(()=>canvas.evaluate(el=>Number(el.dataset.draws))).toBeGreaterThan(count);
+});

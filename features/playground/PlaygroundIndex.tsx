@@ -59,7 +59,7 @@ export default function PlaygroundIndex() {
           ))}
         </div>
         {visible.length ? (
-          <ul key={filter} className="mt-6 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 xl:grid-cols-3">
+          <ul key={filter} data-testid="experiment-gallery" className="mt-6 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 xl:grid-cols-3">
             {visible.map((item, index) => (
               <li key={item.slug} className="min-w-0 motion-safe:animate-fade-up" style={{ animationDelay: `${Math.min(index, 5) * 45}ms` }}>
                 <ExperimentCard experiment={item} language={language} />
@@ -74,7 +74,7 @@ export default function PlaygroundIndex() {
         )}
       </section>
       <aside className="mt-12 flex flex-wrap items-start justify-between gap-5 border-t border-border pt-6 text-sm text-muted-foreground">
-        <p className="max-w-xl leading-relaxed">{th ? "ภาพตัวอย่างเป็นงานออกแบบแนวคิด รายการที่ยังพัฒนาอยู่เปิดดูรายละเอียดได้ แต่ยังไม่สามารถเล่นได้" : "Preview artwork represents each concept. Experiments marked in development can be explored as concepts, but are not playable yet."}</p>
+        <p className="max-w-xl leading-relaxed">{th ? "ภาพตัวอย่างเป็นงานออกแบบแนวคิด เปิดแต่ละรายการเพื่อทดลองใช้งานจริง" : "Preview artwork represents each concept. Open an experiment to explore its interactive workspace."}</p>
         <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wide"><ArrowUpRight size={14} aria-hidden="true" /> {th ? "สร้างเพื่อความอยากรู้" : "Built for curiosity"}</span>
       </aside>
     </div>

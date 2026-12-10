@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { canvasSize, frameDelta, pointerSample, type PointerSample, type Renderer, type RendererFactory } from "./runtime";
 import type { Values } from "./parameters";
 
-export function useExperimentCanvas(factory: RendererFactory, values: Values, playing: boolean, resetToken: number) {
+export function useExperimentCanvas(factory: RendererFactory, values: Values, playing: boolean, resetToken: number, minFrameInterval = 0, revision = 0) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef({ values, playing });
   const invalidate = useRef<() => void>(() => {});
@@ -15,7 +15,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
   useEffect(() => {
     latest.current = { values, playing };
     invalidate.current();
-  }, [values, playing]);
+  }, [values, playing, revision]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -27,10 +27,14 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     let previous: number | null = null;
     let dirty = true;
     let manualStep = false;
+    let visible = true;
+    let intersection: IntersectionObserver | undefined;
+    let disposed = false;
     let size = canvasSize(1, 1, 1);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const cancel = () => { if (raf !== null) cancelAnimationFrame(raf); raf = null; previous = null; };
-    const fail = () => { stopped = true; cancel(); setError(true); };
+    const dispose = () => { if (!disposed) { disposed = true; try { renderer?.dispose(); } catch {} } };
+    const fail = () => { stopped = true; cancel(); dispose(); setError(true); };
     const resize = () => {
       if (stopped || !renderer) return;
       const bounds = canvas.getBoundingClientRect();
@@ -47,7 +51,8 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       if (stopped || document.hidden || !renderer) return;
       try {
         resize();
-        const animate = latest.current.playing && !motion.matches;
+        const animate = latest.current.playing && !motion.matches && visible;
+        if (animate && !dirty && previous !== null && now - previous < minFrameInterval - 1) { raf = requestAnimationFrame(tick); return; }
         const delta = animate ? frameDelta(previous, now) : 0;
         elapsed += delta;
         previous = animate ? now : null;
@@ -59,7 +64,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     };
     const schedule = () => {
       dirty = true;
-      if (!latest.current.playing || motion.matches) previous = null;
+      if (!latest.current.playing || motion.matches || !visible) previous = null;
       if (!stopped && !document.hidden && raf === null) raf = requestAnimationFrame(tick);
     };
     let activeId: number | null = null;
@@ -82,14 +87,15 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       updatePointer(event);
     };
     const move = (event: PointerEvent) => { if (event.pointerId === activeId) updatePointer(event); };
-    const release = () => {
+    const release = (cancelled = true) => {
       const id = activeId;
       activeId = null;
-      if (sample) deliver({ ...sample, dx: 0, dy: 0, active: false });
+      if (sample) deliver({ ...sample, dx: 0, dy: 0, active: false, cancelled });
       sample = undefined;
-      if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      if (id !== null) { try { if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch {} }
     };
-    const up = (event: PointerEvent) => { if (event.pointerId === activeId) release(); };
+    const up = (event: PointerEvent) => { if (event.pointerId === activeId) { if (event.type === "pointerup") updatePointer(event); release(event.type !== "pointerup"); } };
+    const blur = () => release();
     const visibility = () => { if (document.hidden) { release(); cancel(); } else schedule(); };
     const onMotion = () => { cancel(); schedule(); };
     let observer: ResizeObserver | undefined;
@@ -109,11 +115,20 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
         canvas.addEventListener("pointerup", up);
         canvas.addEventListener("pointercancel", up);
         canvas.addEventListener("lostpointercapture", up);
-        window.addEventListener("blur", release);
+        window.addEventListener("blur", blur);
       }
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver(schedule);
         observer.observe(canvas);
+      }
+      if (typeof IntersectionObserver !== "undefined") {
+        intersection = new IntersectionObserver(([entry]) => {
+          if (!entry) return;
+          visible = entry.isIntersecting;
+          if (!visible) { release(); cancel(); }
+          else schedule();
+        });
+        intersection.observe(canvas);
       }
       window.addEventListener("resize", schedule);
       document.addEventListener("visibilitychange", visibility);
@@ -132,14 +147,15 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       canvas.removeEventListener("pointerup", up);
       canvas.removeEventListener("pointercancel", up);
       canvas.removeEventListener("lostpointercapture", up);
-      window.removeEventListener("blur", release);
+      window.removeEventListener("blur", blur);
       observer?.disconnect();
+      intersection?.disconnect();
       window.removeEventListener("resize", schedule);
       document.removeEventListener("visibilitychange", visibility);
       motion.removeEventListener("change", onMotion);
-      try { renderer?.dispose(); } catch { /* allow remaining React cleanup */ }
+      dispose();
     };
-  }, [factory, resetToken]);
+  }, [factory, resetToken, minFrameInterval]);
 
   return { canvasRef, error, interact, stepOnce };
 }

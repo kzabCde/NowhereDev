@@ -8,6 +8,7 @@ export const gravityRenderer:RendererFactory=canvas=>{
   return {
     pointer(sample){
       if(sample.active){if(!start)start=sample;latest=sample;}
+      else if(sample.cancelled){start=undefined;latest=undefined;}
       else if(start){if(pending.length>=16)pending.shift();pending.push({start,end:latest??start});start=undefined;latest=undefined;}
     },
     draw({width,height,pixelRatio,delta,values}){
