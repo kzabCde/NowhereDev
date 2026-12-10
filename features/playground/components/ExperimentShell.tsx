@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useLanguage } from "@/components/providers/LanguageProvider";
+import { useLanguage, type LocalizedText } from "@/components/providers/LanguageProvider";
 import { normalizeValue, normalizeValues, randomizeValues, type Parameter } from "../core/parameters";
 import { MAX_PRESETS, parsePresets, presetKey, serializePresets, type Preset } from "../core/presets";
 import type { RendererFactory } from "../core/runtime";
@@ -10,7 +10,7 @@ import ControlPanel from "./ControlPanel";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode }) {
+export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar, stepLabel }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText }) {
   const { language } = useLanguage();
   const th = language === "th";
   const [values, setValues] = useState(() => normalizeValues(schema, null));
@@ -26,7 +26,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
   const root = useRef<HTMLDivElement>(null);
   const fullButton = useRef<HTMLButtonElement>(null);
   const wasFull = useRef(false);
-  const { canvasRef, error, interact } = useExperimentCanvas(factory, values, playing, resetToken);
+  const { canvasRef, error, interact, stepOnce } = useExperimentCanvas(factory, values, playing, resetToken);
 
   useEffect(() => {
     try { setPresets(parsePresets(localStorage.getItem(presetKey(slug)), schema)); }
@@ -94,6 +94,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
         <button className={button} type="button" onClick={() => setValues((current) => randomizeValues(schema, current))}>{th ? "สุ่มค่า" : "Randomize"}</button>
         <button ref={fullButton} className={button} type="button" aria-pressed={full || expanded} onClick={toggleFullscreen}>{full || expanded ? (th ? "ออกจากโหมดเต็มจอ" : "Exit fullscreen") : (th ? "เต็มจอ" : "Fullscreen")}</button>
         {interactive && <button className={button} type="button" disabled={error} onClick={() => interact.current()}>{th ? "โต้ตอบที่จุดกลาง" : "Interact at center"}</button>}
+        {stepLabel && <button className={button} type="button" disabled={error} onClick={() => stepOnce.current()}>{stepLabel[language]}</button>}
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>
       {toolbar && <div className="border-b border-border p-3">{toolbar}</div>}

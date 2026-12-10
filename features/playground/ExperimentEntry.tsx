@@ -11,7 +11,9 @@ const FluidExperiment = dynamic(() => import("./experiments/fluid/FluidExperimen
 const ParticleExperiment = dynamic(() => import("./experiments/particles/ParticleExperiment"), { ssr: false });
 const AudioExperiment = dynamic(() => import("./experiments/audio/AudioExperiment"), { ssr: false });
 const GravityExperiment = dynamic(() => import("./experiments/gravity/GravityExperiment"), { ssr: false });
-const modules: Partial<Record<string, typeof FormulaExperiment>> = { formula: FormulaExperiment, typography: TypographyExperiment, fluid: FluidExperiment, particles: ParticleExperiment, audio: AudioExperiment, gravity: GravityExperiment };
+const MaterialExperiment = dynamic(() => import("./experiments/material/MaterialExperiment"), { ssr: false });
+const NeuralExperiment = dynamic(() => import("./experiments/neural/NeuralExperiment"), { ssr: false });
+const modules: Partial<Record<string, typeof FormulaExperiment>> = { formula: FormulaExperiment, typography: TypographyExperiment, fluid: FluidExperiment, particles: ParticleExperiment, audio: AudioExperiment, gravity: GravityExperiment, shader: MaterialExperiment, neural: NeuralExperiment };
 
 export default function ExperimentEntry({ experiment }: { experiment: Experiment }) {
   const { language } = useLanguage();

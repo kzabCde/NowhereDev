@@ -2,7 +2,7 @@ import type { Values } from "./parameters";
 
 export type Frame = {
   width: number; height: number; pixelRatio: number;
-  elapsed: number; delta: number; values: Values;
+  elapsed: number; delta: number; values: Values; manualStep?: boolean;
 };
 export type PointerSample = { x: number; y: number; dx: number; dy: number; active: boolean };
 export function pointerSample(x: number, y: number, previous?: PointerSample): PointerSample {

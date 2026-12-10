@@ -9,6 +9,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
   const latest = useRef({ values, playing });
   const invalidate = useRef<() => void>(() => {});
   const interact = useRef<() => void>(() => {});
+  const stepOnce = useRef<() => void>(() => {});
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -25,6 +26,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     let elapsed = 0;
     let previous: number | null = null;
     let dirty = true;
+    let manualStep = false;
     let size = canvasSize(1, 1, 1);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const cancel = () => { if (raf !== null) cancelAnimationFrame(raf); raf = null; previous = null; };
@@ -49,7 +51,8 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
         const delta = animate ? frameDelta(previous, now) : 0;
         elapsed += delta;
         previous = animate ? now : null;
-        if (animate || dirty) renderer.draw({ width: size.width, height: size.height, pixelRatio: size.pixelRatio, elapsed, delta, values: latest.current.values });
+        if (animate || dirty) renderer.draw({ width: size.width, height: size.height, pixelRatio: size.pixelRatio, elapsed, delta, values: latest.current.values, manualStep });
+        manualStep = false;
         dirty = false;
         if (animate) raf = requestAnimationFrame(tick);
       } catch { fail(); }
@@ -94,6 +97,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     try {
       renderer = factory(canvas);
       invalidate.current = schedule;
+      stepOnce.current = () => { manualStep = true; schedule(); };
       if (renderer.pointer) {
         interact.current = () => {
           const center = pointerSample(0.5, 0.5);
@@ -122,6 +126,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       release();
       invalidate.current = () => {};
       interact.current = () => {};
+      stepOnce.current = () => {};
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
@@ -136,5 +141,5 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     };
   }, [factory, resetToken]);
 
-  return { canvasRef, error, interact };
+  return { canvasRef, error, interact, stepOnce };
 }

@@ -39,3 +39,8 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - Gravity Room: bounded 2D circular rigid-body approximation, fixed-step gravity and pairwise impulse collisions, restitution, surface friction, drag, spawn/fling pointer and accessible center action. Not a general-purpose rigid-body engine.
 - Shared workspace gains optional toolbar for source controls inside fullscreen. Existing modules keep prior behavior. Six entries ready in draft. No runtime dependencies or database added.
 - Browser verification remains required for real audio decoding, permission denial/late grants, autoplay, tab cleanup, mobile pointer input, collision rendering and performance.
+
+## M07 implementation
+- Material Lab: bounded CPU procedural sphere shader (96/144/192 square pixels), chrome/glass/holographic/matte, environment rotation, roughness, metallic and glass IOR, Schlick Fresnel and front-surface Snell refraction approximation. Not full PBR, GPU WebGL, or physically accurate glass. Cached raster while stationary.
+- Neural Lab: seeded synthetic binary datasets, actual single-hidden-layer MLP with BCE/sigmoid output, full-batch backpropagation, learning rate, hidden units, activation, noise, seed, bounded epochs and decision boundary from inference. Training accuracy is in-sample, not held-out evaluation. Structural dataset/model changes reinitialize training; presets store parameters only, not weights. Play trains; Pause freezes; explicit epoch step works even under reduced motion.
+- All eight modules integrated via lazy routes and ready on draft. No dependencies, remote AI API, or DB. Browser rendering, mobile performance, accessibility and full release testing remain M08 gates.

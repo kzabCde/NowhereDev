@@ -24,8 +24,8 @@ export const experiments: readonly Experiment[] = [
   { id: "004", slug: "particles", title: "Particle Theory", category: "graphics", description: { en: "Shape and interact with particles.", th: "ทดลองควบคุมอนุภาค" }, status: "ready" },
   { id: "005", slug: "audio", title: "Sound Sculpture", category: "audio", description: { en: "Translate sound into visuals.", th: "แปลงเสียงเป็นกราฟิก" }, status: "ready" },
   { id: "006", slug: "gravity", title: "Gravity Room", category: "physics", description: { en: "Experiment with gravity and collisions.", th: "ทดลองแรงโน้มถ่วงและการชน" }, status: "ready" },
-  { id: "007", slug: "shader", title: "Material Lab", category: "graphics", description: { en: "Explore light and procedural materials.", th: "ทดลองแสงและพื้นผิววัสดุ" }, status: "planned" },
-  { id: "008", slug: "neural", title: "Neural Lab", category: "ai", description: { en: "Observe a neural network learning.", th: "สังเกตการเรียนรู้ของโครงข่ายประสาท" }, status: "planned" },
+  { id: "007", slug: "shader", title: "Material Lab", category: "graphics", description: { en: "Explore light and procedural materials.", th: "ทดลองแสงและพื้นผิววัสดุ" }, status: "ready" },
+  { id: "008", slug: "neural", title: "Neural Lab", category: "ai", description: { en: "Observe a neural network learning.", th: "สังเกตการเรียนรู้ของโครงข่ายประสาท" }, status: "ready" },
 ];
 export function getExperiment(slug: string): Experiment | undefined {
   return experiments.find((item) => item.slug === slug);
