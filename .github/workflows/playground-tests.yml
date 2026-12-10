@@ -44,7 +44,7 @@ jobs:
       - run: npm run test:playground
 
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -55,9 +55,11 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       # Browser harness is CI-only; keep application dependency tree and lockfile unchanged.
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npx playwright test --config=tests/browser/playwright.config.cjs
+      - run: npm install --prefix "$RUNNER_TEMP/playground-browser" --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
+      - run: '"$RUNNER_TEMP/playground-browser/node_modules/.bin/playwright" install --with-deps chromium webkit'
+      - run: |
+          export NODE_PATH="$RUNNER_TEMP/playground-browser/node_modules"
+          "$RUNNER_TEMP/playground-browser/node_modules/.bin/playwright" test --config=tests/browser/playwright.config.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
