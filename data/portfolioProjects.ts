@@ -20,7 +20,7 @@ const areaMap: Record<string, ProjectArea[]> = {
   nowtuneup: ["Web", "Mobile", "Data"],
   nowerp: ["Web", "Data"],
   "nowhere-stock": ["Web", "Data"],
-  "nowhere-mark": ["Web"],
+  fastfiles: ["Web"],
 };
 
 function enrichProject(project: Project): PortfolioProject {
