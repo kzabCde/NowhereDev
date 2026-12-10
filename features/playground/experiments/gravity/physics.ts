@@ -34,6 +34,11 @@ export class GravityWorld {
   private readonly contacts=new Map<string,Set<string>>();
   private multiplication={...DEFAULT_MULTIPLICATION};
   private autoSpawned=0;
+  private collisionCount=0;
+  private simulated=0;
+  private fragmentCount=0;
+  private fragmentation=false;
+  private attraction=0;
   private accumulator=0;
   private disposed=false;
 
@@ -64,6 +69,7 @@ export class GravityWorld {
       if(this.events.length===MAX_EVENTS)this.events.shift();
       const contact:CollisionEvent={phase,kind:!this.ancestry.has(a.id)||!this.ancestry.has(b.id)?"wall":"body",a:a.id,b:b.id,impact,normal:{x:normal.x,y:normal.y},time:time/1000};
       this.events.push(contact);
+      if(phase==="start")this.collisionCount++;
       if(phase==="start"&&this.suppressBirthSteps===0&&this.multiplication.enabled&&this.stepStarts.length<MAX_EVENTS)this.stepStarts.push(contact);
     }
   }
@@ -142,6 +148,8 @@ export class GravityWorld {
   private radiusOf(b:Body){return this.ancestry.get(b.id)?.radius??0.03;}
   get count(){return this.dynamic.length;}
   get spawnedCount(){return this.autoSpawned;}
+  get stats(){return {elapsed:this.simulated,collisions:this.collisionCount,spawned:this.autoSpawned,fragments:this.fragmentCount,walls:this.customWallCount};}
+  configureMode(attraction:number,fragmentation:boolean){this.attraction=bound(attraction,0,3);this.fragmentation=fragmentation===true;}
   configureMultiplication(raw:Partial<MultiplicationSettings>){
     if(this.disposed)return;
     const next=multiplicationSettings(raw);
@@ -195,11 +203,11 @@ export class GravityWorld {
     Body.setVelocity(b,{x:bound(vx,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE,y:bound(vy,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE});
     this.dynamic.push(b);this.ancestry.set(b.id,{generation,readyAt,shape,radius,density,rotation,mass:b.mass});Composite.add(this.engine.world,b);return {id:b.id};
   }
-  seed(){
+  seed(radius?:number){
     if(this.disposed)return;
     this.releaseGrab();this.removeOldest(this.dynamic.length);for(const b of [...this.userWalls])this.removeWall(b);this.frozen.clear();Engine.clear(this.engine);
-    this.accumulator=0;this.events.length=0;this.stepStarts.length=0;this.autoSpawned=0;this.ancestry.clear();this.contacts.clear();this.suppressBirthSteps=0;
-    for(let i=0;i<8;i++)this.spawn(0.22+(i%4)*0.18,0.2+Math.floor(i/4)*0.16,0.026+(i%3)*0.006,(i%2?1:-1)*0.12,0,MAX_BODIES);
+    this.accumulator=0;this.events.length=0;this.stepStarts.length=0;this.autoSpawned=0;this.collisionCount=0;this.simulated=0;this.fragmentCount=0;this.ancestry.clear();this.contacts.clear();this.suppressBirthSteps=0;
+    for(let i=0;i<8;i++)this.spawn(0.22+(i%4)*0.18,0.2+Math.floor(i/4)*0.16,radius??(0.026+(i%3)*0.006),(i%2?1:-1)*0.12,0,MAX_BODIES);
   }
   advance(delta:number,settings:GravitySettings){
     if(this.disposed)return;
@@ -209,7 +217,16 @@ export class GravityWorld {
     let steps=0;
     while(this.accumulator+1e-10>=FIXED_STEP&&steps<6){
       this.stepStarts.length=0;
-      Engine.update(this.engine,FIXED_STEP*1000);
+      if(this.attraction>0){
+        for(const b of this.dynamic){
+          if(b.isStatic)continue;
+          const dx=0.5-b.position.x/SIZE,dy=0.5-b.position.y/SIZE,d=Math.hypot(dx,dy);
+          if(d<1e-6)continue;
+          const a=this.attraction*Math.min(1,d/0.15)*FIXED_STEP*VELOCITY_SCALE;
+          const v=Body.getVelocity(b);Body.setVelocity(b,{x:v.x+dx/d*a,y:v.y+dy/d*a});
+        }
+      }
+      Engine.update(this.engine,FIXED_STEP*1000);this.simulated+=FIXED_STEP;
       this.accumulator=Math.max(0,this.accumulator-FIXED_STEP);steps++;
       for(const b of this.dynamic){
         if(b.isStatic)continue;
@@ -321,14 +338,20 @@ export class GravityWorld {
       const participants=[bodies.get(event.a),bodies.get(event.b)].filter((b):b is Body=>!!b);
       // One chance and one batch per contact pair, not one batch per participant.
       // Both participants share the cooldown; choose an eligible lower-generation parent.
-      if(!participants.length||participants.some(b=>b.isStatic||(this.ancestry.get(b.id)?.readyAt??0)>event.time+1e-9))continue;
-      const parent=participants.filter(b=>(this.ancestry.get(b.id)?.generation??0)<rule.generationLimit)
+      if(!participants.length||participants.some(b=>!this.ancestry.has(b.id)||b.isStatic||(this.ancestry.get(b.id)?.readyAt??0)>event.time+1e-9))continue;
+      const parent=participants.filter(b=>this.ancestry.has(b.id)&&(this.ancestry.get(b.id)?.generation??0)<rule.generationLimit)
         .sort((a,b)=>(this.ancestry.get(a.id)?.generation??0)-(this.ancestry.get(b.id)?.generation??0)||a.id-b.id)[0];
       if(!parent)continue;
       eligible++;
       for(const b of participants){const meta=this.ancestry.get(b.id);if(meta)meta.readyAt=event.time+rule.cooldown;}
       if(rule.chance<100&&this.random()>=rule.chance/100)continue;
       const generation=(this.ancestry.get(parent.id)?.generation??0)+1;
+      if(this.fragmentation){
+        const budget=Math.min(rule.amount,MAX_CHILD_ATTEMPTS_PER_STEP-attempts,rule.limit-this.dynamic.length+1);
+        attempts+=Math.max(0,budget);
+        this.fragment(parent,generation,event.time,rule,budget);
+        continue;
+      }
       for(let i=0;i<rule.amount&&attempts<MAX_CHILD_ATTEMPTS_PER_STEP&&this.dynamic.length<rule.limit;i++){
         attempts++;
         const child=this.spawnChild(parent,generation,event.time,rule);
@@ -336,6 +359,30 @@ export class GravityWorld {
       }
     }
     this.stepStarts.length=0;
+  }
+  private fragment(parent:Body,generation:number,time:number,rule:MultiplicationSettings,amount:number){
+    const meta=this.ancestry.get(parent.id);
+    if(!meta||amount<2||meta.radius<=0.0150001)return;
+    const radius=Math.max(0.015,Math.min(meta.radius*rule.childScale,meta.radius/Math.sqrt(amount)));
+    if(radius>=meta.radius-1e-6)return;
+    const center={x:parent.position.x/SIZE,y:parent.position.y/SIZE},velocity=Body.getVelocity(parent),phase=this.random()*Math.PI*2;
+    const chosen:{p:Point;dx:number;dy:number}[]=[];
+    for(let ring=0;ring<3&&chosen.length<amount;ring++)for(let i=0;i<12&&chosen.length<amount;i++){
+      const angle=phase+i*Math.PI/6+ring*Math.PI/12,dx=Math.cos(angle),dy=Math.sin(angle),distance=meta.radius+radius+0.004+ring*radius*2;
+      const p={x:center.x+dx*distance,y:center.y+dy*distance};
+      if(!insideBoundary(p,radius,this.boundary)||!this.clearOfObstacles(p,radius))continue;
+      if(this.dynamic.some(b=>b!==parent&&Math.hypot(p.x-b.position.x/SIZE,p.y-b.position.y/SIZE)<radius+this.radiusOf(b)+0.002))continue;
+      if(chosen.some(c=>Math.hypot(p.x-c.p.x,p.y-c.p.y)<radius*2+0.002))continue;
+      chosen.push({p,dx,dy});
+    }
+    if(chosen.length<amount)return; // Transactional placement: no partial split or lost parent.
+    this.dynamic.splice(this.dynamic.indexOf(parent),1);this.ancestry.delete(parent.id);Composite.remove(this.engine.world,parent);
+    for(const key of this.contacts.keys())if(key.split(":").includes(String(parent.id)))this.contacts.delete(key);
+    for(const {p,dx,dy} of chosen){
+      const shape=this.shapeConfig.inheritance==="parent"?meta.shape:chooseShape(this.shapeConfig.inheritance==="random"?"random":this.shapeConfig.shape,this.random);
+      this.addBody(p.x,p.y,radius,(velocity.x/VELOCITY_SCALE*0.5+dx*0.6)*rule.childSpeed,(velocity.y/VELOCITY_SCALE*0.5+dy*0.6)*rule.childSpeed,generation,time+rule.cooldown,shape,meta.density,meta.rotation,this.shapeConfig.spin);
+    }
+    this.autoSpawned+=chosen.length;this.fragmentCount++;
   }
   private spawnChild(parent:Body,generation:number,time:number,rule:MultiplicationSettings){
     const meta=this.ancestry.get(parent.id)!;
@@ -359,6 +406,6 @@ export class GravityWorld {
     if(this.disposed)return;
     this.disposed=true;Events.off(this.engine,"collisionStart");Events.off(this.engine,"collisionEnd");
     Composite.clear(this.engine.world,false,true);Engine.clear(this.engine);
-    this.dynamic.length=0;this.events.length=0;this.stepStarts.length=0;this.ancestry.clear();this.contacts.clear();this.walls=[];this.obstacles=[];this.userWalls=[];this.held=null;this.frozen.clear();this.autoSpawned=0;this.accumulator=0;
+    this.dynamic.length=0;this.events.length=0;this.stepStarts.length=0;this.ancestry.clear();this.contacts.clear();this.walls=[];this.obstacles=[];this.userWalls=[];this.held=null;this.frozen.clear();this.autoSpawned=0;this.collisionCount=0;this.simulated=0;this.fragmentCount=0;this.accumulator=0;
   }
 }

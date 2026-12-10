@@ -317,3 +317,19 @@ test("G06 visual style changes actual pixels and settings survive fullscreen",as
   await expect(selector).toHaveValue("solid");
   await expect(shell.getByLabel("Color behavior",{exact:true})).toHaveValue("generation");
 });
+
+test("G07 scenario presets reset world, telemetry updates and remains hidden in immersive mode",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell}=await open(page,"gravity");
+  await shell.getByRole("button",{name:"Multiply on bounce",exact:true}).click();
+  await expect(shell.getByRole("checkbox",{name:"Multiply on collision",exact:true})).toBeChecked();
+  await expect(shell.getByLabel("World boundary",{exact:true})).toHaveValue("circle");
+  await expect(shell.locator('[data-stat="Objects"]')).toHaveText("8/100");
+  await shell.getByRole("button",{name:"Step physics",exact:true}).click();
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(shell.getByRole("region",{name:"Simulation telemetry"})).toBeHidden();
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await shell.getByRole("button",{name:"Zero gravity",exact:true}).click();
+  await expect(shell.getByRole("slider",{name:"Gravity",exact:true})).toHaveValue("0");
+  await expect(shell.getByRole("checkbox",{name:"Multiply on collision",exact:true})).not.toBeChecked();
+});

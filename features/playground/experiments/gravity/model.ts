@@ -22,6 +22,8 @@ export const gravitySchema:readonly Parameter[]=[
   {id:"rotation",kind:"toggle",label:{en:"Allow rotation",th:"อนุญาตการหมุน"},initial:true},
   {id:"spin",kind:"range",label:{en:"Initial spin (rad/s)",th:"ความเร็วหมุนเริ่มต้น (rad/s)"},min:-12,max:12,step:1,initial:0},
   {id:"shapeInheritance",kind:"select",label:{en:"Child shape",th:"รูปทรงลูก"},initial:"parent",options:[option("parent","Inherit parent","ตามแม่"),option("selected","Selected shape","รูปทรงที่เลือก"),option("random","Random","สุ่ม")]},
+  {id:"centralAttraction",kind:"range",label:{en:"Central attraction",th:"แรงดึงดูดศูนย์กลาง"},min:0,max:3,step:0.1,initial:0},
+  {id:"fragmentation",kind:"toggle",label:{en:"Fragment parent on collision",th:"แตกวัตถุต้นกำเนิดเมื่อชน"},initial:false},
   {id:"multiply",kind:"toggle",label:{en:"Multiply on collision",th:"เพิ่มวัตถุเมื่อชน"},initial:false},
   {id:"spawnTrigger",kind:"select",label:{en:"Spawn trigger",th:"เหตุการณ์สร้างวัตถุ"},initial:"wall",options:[option("wall","Wall bounce","ชนกำแพง"),option("body","Body collision","ชนวัตถุ"),option("both","Both","ทั้งสอง")]},
   {id:"spawnAmount",kind:"range",label:{en:"New bodies per collision",th:"วัตถุใหม่ต่อการชน"},min:1,max:5,step:1,initial:1},

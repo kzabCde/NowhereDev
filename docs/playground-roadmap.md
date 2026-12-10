@@ -87,3 +87,6 @@ G01 changes dependency and lockfile only for Matter.js and its types. Browser an
 
 ### G06 — Visual System
 - Outline (legacy default), Solid, Neon, Gradient, Glass (stylized), Trail; stroke width, opacity, glow, grid and independent motion-trail toggle. Alternating, stable ID-derived birth tint, collision parity, speed and generation RGB interpolation. Use distinct primary/secondary colors for visible color behavior. No physics changes or new dependencies. Trail samples bounded to 24 per active body (4800 at hard cap), cleared on world change/disable/dispose, break on large wrap jumps, no paused growth. Presets store settings only, not runtime history. PNG/video use actual drawn Canvas. Fullscreen remains canvas-only.
+
+### G07 — Simulation Modes
+Six built-in scenario presets restart and pause the world; manual controls remain editable. Central attraction is a bounded inward acceleration. Fragmentation requires multiplication enabled, at least two smaller children, generation/cooldown/impact/chance and capacity checks; atomic placement before removing parent, skips crowded/undersized bodies. Not a mass-conserving fracture solver. Real collision and split counters, fixed-step simulated seconds, approximate canvas draw FPS and 120-point history; toggle dashboard, hidden in fullscreen. Manual 120 Hz step supports reduced motion. No new dependency.

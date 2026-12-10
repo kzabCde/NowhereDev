@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minimize } from "lucide-react";
 import { useLanguage, type LocalizedText } from "@/components/providers/LanguageProvider";
-import { normalizeValue, normalizeValues, randomizeValues, type Parameter } from "../core/parameters";
+import { normalizeValue, normalizeValues, randomizeValues, type Parameter, type Values } from "../core/parameters";
 import { MAX_PRESETS, parsePresets, presetKey, serializePresets, type Preset } from "../core/presets";
 import { frameInterval, type RendererFactory } from "../core/runtime";
 import ExportControls from "./ExportControls";
@@ -13,7 +13,7 @@ import { withPalette } from "../core/colors";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void }) {
+export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset, scenarios }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void; scenarios?: readonly {id:string;label:LocalizedText;values:Values}[] }) {
   const { language } = useLanguage();
   const th = language === "th";
   const schema = useMemo(() => withPalette(baseSchema, slug), [baseSchema, slug]);
@@ -127,6 +127,10 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
         {stepLabel && <button className={button} type="button" disabled={error} onClick={() => stepOnce.current()}>{stepLabel[language]}</button>}
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>
+      {scenarios && <section className={immersive ? "hidden" : "border-b border-border p-3 space-y-2"} aria-label={th?"โหมดจำลอง":"Simulation modes"}>
+        <p className="text-xs text-muted-foreground">{th?"เลือกโหมดเพื่อเริ่มโลกใหม่และหยุดการเล่น":"Choose a mode to restart the world and pause playback."}</p>
+        <div className="flex flex-wrap gap-2">{scenarios.map(mode=><button key={mode.id} type="button" className={button} onClick={()=>{onReset?.();setValues(normalizeValues(schema,mode.values));setPlaying(false);setResetToken(t=>t+1);}}>{mode.label[language]}</button>)}</div>
+      </section>}
       {toolbar && <div className={immersive ? "hidden" : "border-b border-border p-3"}>{toolbar}</div>}
       <div className={immersive ? "hidden" : "border-b border-border p-3"}><ExportControls canvasRef={canvasRef} slug={slug} playing={playing&&!reduced} disabled={error} resetToken={resetToken}/></div>
       <div className={immersive ? "h-full w-full min-w-0" : "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]"}>

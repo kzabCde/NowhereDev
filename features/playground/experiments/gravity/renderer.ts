@@ -4,19 +4,20 @@ import { multiplicationFromValues, roomCoordinates, type GravitySettings } from 
 import { GravityWorld } from "./physics";
 import { shapeFromValues } from "./shapes";
 import { worldFromValues } from "./world";
+import { TelemetryHistory, type Telemetry } from "./telemetry";
 import { visualSettings, bodyColor, paintBody, VisualHistory } from "./visuals";
-export const gravityRenderer:RendererFactory=canvas=>{
+export function createGravityRenderer(report?:(stats:Telemetry)=>void):RendererFactory{return canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
-  const world=new GravityWorld(),history=new VisualHistory();let seeded=false,lastWorld="";
+  const world=new GravityWorld(),history=new VisualHistory(),telemetry=new TelemetryHistory();let seeded=false,lastWorld="";
   let start:PointerSample|undefined,latest:PointerSample|undefined;
   const pending:PointerSample[]=[];
   let activeTool="spawn",gestureTool="spawn";
   return {
     pointer(sample){if(pending.length>=64)pending.splice(1,1);pending.push(sample);},
-    draw({width,height,pixelRatio,delta,values}){
+    draw({width,height,pixelRatio,delta,values,manualStep}){
       const settings:GravitySettings={gravity:Number(values.gravity),restitution:Number(values.restitution),friction:Number(values.friction),drag:Number(values.drag)};
-      const limit=Number(values.limit);world.configure(settings);world.configureWorld(worldFromValues(values));world.configureShape(shapeFromValues(values));world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
-      if(!seeded){world.seed();seeded=true;world.trim(limit);}
+      const limit=Number(values.limit);world.configure(settings);world.configureWorld(worldFromValues(values));world.configureShape(shapeFromValues(values));world.configureMultiplication(multiplicationFromValues(values));world.configureMode(Number(values.centralAttraction??0),values.fragmentation===true);world.trim(limit);
+      if(!seeded){world.seed(values.fragmentation===true?Number(values.radius):undefined);seeded=true;world.trim(limit);}
       const tool=String(values.tool??"spawn"),strength=Number(values.toolStrength??1),radius=Number(values.toolRadius??0.2);
       const point=(sample:PointerSample)=>{const [x,y]=roomCoordinates(sample.x,sample.y,width,height);return {x,y};};
       if(activeTool!==tool){world.releaseGrab();start=latest=undefined;pending.length=0;activeTool=tool;}
@@ -48,12 +49,13 @@ export const gravityRenderer:RendererFactory=canvas=>{
         const a=point(start),b=point(latest),v={x:b.x-a.x,y:b.y-a.y};
         world.applyToolImpulse(b,gestureTool,radius,strength,delta,Math.hypot(v.x,v.y)>0.001?v:{x:1,y:0});
       }
-      if(delta>0)world.advance(delta,settings);
+      if(delta>0||manualStep)world.advance(manualStep?1/120:delta,settings);
       // External events are separate from the per-step multiplication queue.
       const events=world.drainCollisions(),bodies=world.bodies,visual=visualSettings(values);
       const worldKey=[values.boundary,values.worldOrientation,values.obstacles].join("/");
       if(worldKey!==lastWorld){history.clearTrails();lastWorld=worldKey;}
-      history.update(bodies,events,visual.trailLength,delta>0,visual.trails);
+      history.update(bodies,events,visual.trailLength,delta>0||!!manualStep,visual.trails);
+      if(report){const stats=telemetry.update(performance.now(),delta,bodies,world.stats,limit);if(stats)report(stats);}
       const side=Math.max(1,Math.min(width,height)*0.9),ox=(width-side)/2,oy=(height-side)/2;
       const colors=paletteFor("gravity",values),ink=colors.primary;
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);ctx.fillStyle=colors.background;ctx.fillRect(0,0,width,height);
@@ -96,6 +98,8 @@ export const gravityRenderer:RendererFactory=canvas=>{
       ctx.font="11px monospace";ctx.fillText(world.count+"/"+limit+" BODIES",8,12,Math.max(1,width-16));
       if(values.multiply){const generation=bodies.reduce((max,b)=>Math.max(max,b.generation),0);ctx.fillText("SPAWNED "+world.spawnedCount+" / GEN "+generation+(world.count>=limit?" / LIMIT":""),8,26,Math.max(1,width-16));}
     },
-    dispose(){pending.length=0;history.clear();world.dispose();start=undefined;latest=undefined;},
+    dispose(){pending.length=0;history.clear();telemetry.clear();world.dispose();start=undefined;latest=undefined;},
   };
 };
+}
+export const gravityRenderer=createGravityRenderer();

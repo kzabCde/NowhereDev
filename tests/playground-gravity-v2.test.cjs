@@ -377,3 +377,38 @@ test("G06 six visual styles draw actual canvas operations, preserve shape geomet
     if(style==="neon")assert.ok(calls.some(c=>c[0]==="shadowBlur"&&c[1]===8));
   }
 });
+
+const {gravityScenarios}=load(root+"/modes.ts");
+const {TelemetryHistory,MAX_POPULATION_SAMPLES}=load(root+"/telemetry.ts");
+test("G07 six scenarios are normalized and retain legacy default",()=>{
+  assert.equal(gravityScenarios.length,6);
+  const all=gravityScenarios.map(m=>normalizeValues(gravitySchema,m.values));
+  assert.equal(all[0].multiply,false);assert.equal(all[1].multiply,true);assert.equal(all[2].centralAttraction,2);assert.equal(all[3].gravity,0);assert.equal(all[4].fragmentation,true);assert.equal(all[5].obstacles,"ramps");
+});
+test("G07 central attraction accelerates inward without changing identity",()=>{
+  const w=new GravityWorld();w.configure(free);w.configureMode(2,false);
+  try{const id=w.spawn(0.2,0.5,0.03,0,0,60).id;run(w,0.3);assert.ok(w.bodies[0].x>0.2&&w.bodies[0].vx>0);assert.equal(w.bodies[0].id,id);}
+  finally{w.dispose();}
+});
+test("G07 real impact splits parent into smaller children atomically",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);w.configureMode(0,true);w.configureMultiplication({...enabled,amount:3,childScale:0.6,generationLimit:1});
+  try{const id=w.spawn(0.5,0.8,0.06,0,1,60).id;run(w,0.3);assert.equal(w.stats.fragments,1);assert.equal(w.count,3);assert.ok(w.bodies.every(b=>b.id!==id&&b.generation===1&&b.r<0.06));assert.equal(w.stats.spawned,3);assert.ok(w.stats.collisions>0);}
+  finally{w.dispose();}
+});
+test("G07 fragmentation respects minimum radius and capacity",()=>{
+  for(const [r,limit] of [[0.015,60],[0.06,1]]){
+    const w=new GravityWorld(()=>0);w.configure(free);w.configureMode(0,true);w.configureMultiplication({...enabled,limit,amount:3});
+    try{const id=w.spawn(0.5,0.8,r,0,1,limit).id;run(w,0.3);assert.equal(w.count,1);assert.equal(w.bodies[0].id,id);assert.equal(w.stats.fragments,0);}
+    finally{w.dispose();}
+  }
+});
+test("G07 real telemetry uses simulated time and bounded history, reset clears counts",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);
+  try{w.spawn(0.5,0.8,0.03,0,1,60);run(w,0.3);assert.ok(Math.abs(w.stats.elapsed-0.3)<1e-8);assert.ok(w.stats.collisions>0);
+    const h=new TelemetryHistory();let snapshot;
+    for(let i=0;i<200;i++)snapshot=h.update(i*1000,1/60,w.bodies,{...w.stats,elapsed:i},60);
+    assert.equal(snapshot.history.length,MAX_POPULATION_SAMPLES);assert.equal(snapshot.count,1);assert.equal(snapshot.history.at(-1).time,199);
+    w.seed();assert.equal(w.stats.elapsed,0);assert.equal(w.stats.collisions,0);h.clear();
+    assert.equal(h.update(0,0,w.bodies,w.stats,60).history.length,1);
+  }finally{w.dispose();}
+});
