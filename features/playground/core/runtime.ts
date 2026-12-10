@@ -1,0 +1,22 @@
+import type { Values } from "./parameters";
+
+export type Frame = {
+  width: number; height: number; pixelRatio: number;
+  elapsed: number; delta: number; values: Values;
+};
+export type Renderer = {
+  resize?: (width: number, height: number, pixelRatio: number) => void;
+  draw: (frame: Frame) => void;
+  dispose: () => void;
+};
+export type RendererFactory = (canvas: HTMLCanvasElement) => Renderer;
+export const MAX_PIXELS = 4_000_000;
+export function canvasSize(width: number, height: number, deviceRatio: number) {
+  const w = Math.max(1, Math.floor(Number.isFinite(width) ? width : 1));
+  const h = Math.max(1, Math.floor(Number.isFinite(height) ? height : 1));
+  const ratio = Math.min(2, Math.max(1, Number.isFinite(deviceRatio) ? deviceRatio : 1), Math.sqrt(MAX_PIXELS / w / h));
+  return { width: w, height: h, pixelRatio: ratio, backingWidth: Math.max(1, Math.floor(w * ratio)), backingHeight: Math.max(1, Math.floor(h * ratio)) };
+}
+export function frameDelta(previous: number | null, now: number) {
+  return previous === null ? 0 : Math.max(0, Math.min(0.05, (now - previous) / 1000));
+}

@@ -15,3 +15,9 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - Responsive one/two/three-column layout, theme tokens, reduced-motion CSS, no WebGL or new runtime dependencies.
 - Tailwind now scans features/ to include M01 and future Playground utilities.
 - Test: npm run test:playground; npm run build. Manual browser checks: EN/TH, light/dark, widths 320/768/1440, all seven filters, concept navigation/back, keyboard focus, reduced motion, no horizontal overflow. Record actual results before marking release-ready.
+
+## M03 implementation
+- Shared typed parameter schema, normalization, randomize/reset, Canvas 2D renderer adapter with resize, DPR/pixel budget, pause/visibility/reduced-motion and dispose lifecycle. Renderer factories must be stable and own cleanup for resources they allocate.
+- ExperimentShell integrates accessible controls, native fullscreen with expanded fallback, versioned local presets scoped by slug, no external requests. Use a stable schema/factory and key the shell by experiment slug when switching modules.
+- Infrastructure-only /playground/engine-preview route is noindex and linked from planned detail pages; no experiment status changes. M04–M07 must implement actual renderers and register playable entries separately. Non-Canvas renderers can introduce adapters as needed.
+- Test npm run test:playground and npm run build. Browser checklist: Play/Pause/Reset/Randomize, slider/checkbox/select/text, preset save/load/delete/reload and storage denial, native/fallback fullscreen, mobile layout, reduced motion, background tab pause, navigation and cleanup. Browser results must be verified separately.
