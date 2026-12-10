@@ -233,3 +233,35 @@ test("gravity Matter.js moves bodies, retains capacity and resets without recrea
   await expect(canvas).toHaveAttribute("data-identity","gravity-g01");
   await expect(shell.getByRole("button",{name:"Play",exact:true})).toBeVisible();
 });
+
+
+test("gravity multiplication fills user cap from real bounces and preserves count through fullscreen",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"gravity");
+  await canvas.evaluate(el=>{
+    const ctx=el.getContext("2d"),original=ctx.fillText.bind(ctx);
+    ctx.fillText=(text,...args)=>{
+      if(String(text).endsWith(" BODIES"))el.dataset.population=String(text);
+      if(String(text).startsWith("SPAWNED "))el.dataset.births=String(text);
+      return original(text,...args);
+    };
+  });
+  await shell.getByRole("slider",{name:"Body limit",exact:true}).fill("10");
+  await shell.getByRole("checkbox",{name:"Multiply on collision",exact:true}).check();
+  await shell.getByRole("slider",{name:"Spawn chance (%)",exact:true}).fill("100");
+  await shell.getByRole("slider",{name:"New bodies per collision",exact:true}).fill("5");
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await canvas.scrollIntoViewIfNeeded();
+  await expect(canvas).toHaveAttribute("data-population","10/10 BODIES",{timeout:20000});
+  await expect(canvas).toHaveAttribute("data-births",/SPAWNED 2 \/ GEN 1 \/ LIMIT/);
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-population","10/10 BODIES");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).toBeHidden();
+  await expect(canvas).toHaveAttribute("data-population","10/10 BODIES");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).toBeChecked();
+  await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).not.toBeChecked();
+  await expect(canvas).toHaveAttribute("data-population","8/60 BODIES");
+});

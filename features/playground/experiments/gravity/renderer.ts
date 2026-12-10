@@ -1,6 +1,6 @@
 import { paletteFor, blend } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
-import { roomCoordinates, type GravitySettings } from "./model";
+import { multiplicationFromValues, roomCoordinates, type GravitySettings } from "./model";
 import { GravityWorld } from "./physics";
 export const gravityRenderer:RendererFactory=canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
@@ -15,7 +15,7 @@ export const gravityRenderer:RendererFactory=canvas=>{
     },
     draw({width,height,pixelRatio,delta,values}){
       const settings:GravitySettings={gravity:Number(values.gravity),restitution:Number(values.restitution),friction:Number(values.friction),drag:Number(values.drag)};
-      const limit=Number(values.limit);world.configure(settings);world.trim(limit);
+      const limit=Number(values.limit);world.configure(settings);world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
       for(const event of pending){
         const [x,y]=roomCoordinates(event.start.x,event.start.y,width,height);
         const [ex,ey]=roomCoordinates(event.end.x,event.end.y,width,height);
@@ -23,7 +23,7 @@ export const gravityRenderer:RendererFactory=canvas=>{
       }
       pending.length=0;
       if(delta>0)world.advance(delta,settings);
-      // G01 exposes the event queue; G02 will consume it for spawn rules.
+      // External events are separate from the per-step multiplication queue.
       world.drainCollisions();
       const side=Math.max(1,Math.min(width,height)*0.9),ox=(width-side)/2,oy=(height-side)/2;
       const colors=paletteFor("gravity",values),ink=colors.primary;
@@ -45,6 +45,7 @@ export const gravityRenderer:RendererFactory=canvas=>{
         ctx.beginPath();ctx.moveTo(ox+x*side,oy+y*side);ctx.lineTo(ox+ex*side,oy+ey*side);ctx.stroke();
       }
       ctx.font="11px monospace";ctx.fillText(world.count+"/"+limit+" BODIES",8,12,Math.max(1,width-16));
+      if(values.multiply){const generation=world.bodies.reduce((max,b)=>Math.max(max,b.generation),0);ctx.fillText("SPAWNED "+world.spawnedCount+" / GEN "+generation+(world.count>=limit?" / LIMIT":""),8,26,Math.max(1,width-16));}
     },
     dispose(){pending.length=0;world.dispose();start=undefined;latest=undefined;},
   };

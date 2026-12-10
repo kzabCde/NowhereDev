@@ -69,3 +69,9 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - G07: Mode presets, telemetry and history.
 - G08: Mobile, performance, fullscreen, export and regression.
 G01 changes dependency and lockfile only for Matter.js and its types. Browser and CI verification required; no production deployment. G02–G08 not started.
+
+### G02 — Object Multiplication
+- Optional and off by default (legacy presets unchanged). Wall/body/both collision-start triggers, 1–5 children per event, 0–100% chance, 0.1–3 s per-participant cooldown, minimum relative impact 0.05–3 room units/s, generation 0–12, child radius and launch speed.
+- Fixed-step post-update rule processing: one batch per collision pair, lower-generation eligible parent, both participants cooldown even when chance fails, newborn cooldown, no spawning from persistent contact or queued previous frames. Child placement checks walls and existing circles with bounded local search; skip if crowded. No promise of exact exponential growth. Births are illustrative, not conservation of mass/energy.
+- Existing 60 default and classic manual eviction retained. Hard cap 200; multiplication mode rejects manual and auto spawn at capacity, no automatic eviction. Explicitly lowering the limit removes oldest bodies. Maximum 10 child placement attempts and 12 eligible events per fixed step. Counter and generation summary in canvas; existing RGB, preset, export and fullscreen remain.
+- No new dependencies; G03–G08 not started. Physical-device load and 200-body FPS to verify in G08.

@@ -107,3 +107,93 @@ test("seed and disposal remove dynamic bodies, pending events and prevent future
   w.dispose();w.dispose();w.seed();w.advance(0.05,free);
   assert.equal(w.spawn(0.5,0.5,0.04,1,0,100),null);assert.equal(w.count,0);assert.deepEqual(w.drainCollisions(),[]);
 });
+
+
+const {DEFAULT_MULTIPLICATION,multiplicationSettings,multiplicationFromValues,gravitySchema}=load(root+"/model.ts");
+const {normalizeValues}=load(path.resolve(root,"../../core/parameters.ts"));
+const enabled={...DEFAULT_MULTIPLICATION,enabled:true,cooldown:0.3,limit:60};
+function wallTrial(overrides={},random=()=>0){
+  const w=new GravityWorld(random);w.configure(free);
+  w.configureMultiplication({...enabled,...overrides});
+  const parent=w.spawn(0.5,0.8,0.03,0,1,200).id;
+  run(w,0.3);
+  return {w,parent};
+}
+test("G02 old presets default to disabled and new fields clamp safely",()=>{
+  const values=normalizeValues(gravitySchema,{limit:60,gravity:1.4});
+  assert.equal(values.multiply,false);assert.equal(values.limit,60);
+  assert.deepEqual(multiplicationFromValues(values),DEFAULT_MULTIPLICATION);
+  assert.equal(multiplicationSettings({enabled:true,limit:9999,amount:999,generationLimit:999,cooldown:0,minimumImpact:0}).limit,200);
+  const bad=multiplicationSettings({amount:NaN,chance:Infinity,trigger:"invalid",childScale:-1});
+  assert.equal(bad.amount,1);assert.equal(bad.chance,100);assert.equal(bad.trigger,"wall");assert.equal(bad.childScale,0.5);
+});
+test("G02 real wall collision creates requested children while retaining parent and generation",()=>{
+  const {w,parent}=wallTrial({amount:3,generationLimit:1});
+  try{
+    assert.equal(w.count,4);assert.equal(w.spawnedCount,3);
+    assert.equal(w.bodies.find(b=>b.id===parent).generation,0);
+    assert.ok(w.bodies.filter(b=>b.id!==parent).every(b=>b.generation===1&&Math.abs(b.r-0.024)<1e-8));
+    assert.ok(w.drainCollisions().some(e=>e.phase==="start"&&e.kind==="wall"));
+  }finally{w.dispose();}
+});
+test("G02 chance zero, failed random roll, disabled mode, impact and generation filters prevent births",()=>{
+  for(const [rules,random] of [[{chance:0},()=>0],[{chance:25},()=>0.9],[{enabled:false},()=>0],[{minimumImpact:2},()=>0],[{generationLimit:0},()=>0],[{trigger:"body"},()=>0]]){
+    const {w}=wallTrial(rules,random);try{assert.equal(w.count,1,JSON.stringify(rules));assert.equal(w.spawnedCount,0);}finally{w.dispose();}
+  }
+  const {w}=wallTrial({chance:25},()=>0.1);try{assert.equal(w.count,2);}finally{w.dispose();}
+});
+test("G02 body contact triggers one batch, not one per participant",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);w.configureMultiplication({...enabled,trigger:"body",amount:2});
+  try{
+    const a=w.spawn(0.35,0.5,0.04,1,0,60).id,b=w.spawn(0.65,0.5,0.04,-1,0,60).id;
+    run(w,0.25);
+    assert.equal(w.count,4);assert.equal(w.spawnedCount,2);
+    assert.ok(w.bodies.some(x=>x.id===a)&&w.bodies.some(x=>x.id===b));
+  }finally{w.dispose();}
+});
+test("G02 cooldown blocks repeated wall bounces in simulation time",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);
+  w.configureMultiplication({...enabled,cooldown:3,childSpeed:0,generationLimit:1});
+  try{
+    w.spawn(0.5,0.8,0.03,0,2,60);run(w,0.9);
+    const contacts=w.drainCollisions().filter(e=>e.phase==="start"&&e.kind==="wall");
+    assert.ok(contacts.length>=2);assert.equal(w.spawnedCount,1);
+    assert.equal(w.count,2);
+  }finally{w.dispose();}
+});
+test("G02 generation cap applies through repeated collisions and no historical event replay",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);
+  try{
+    w.spawn(0.5,0.8,0.03,0,1,60);run(w,0.3);
+    assert.equal(w.count,1);
+    w.configureMultiplication({...enabled,trigger:"both",generationLimit:1});
+    w.advance(0,free);assert.equal(w.count,1);
+    run(w,2,free);
+    assert.ok(w.spawnedCount>0);assert.ok(w.bodies.every(b=>b.generation<=1));
+  }finally{w.dispose();}
+});
+test("G02 capacity is strict, automatic and manual spawn preserve existing bodies when full",()=>{
+  const {w,parent}=wallTrial({amount:5,limit:3});
+  try{
+    assert.equal(w.count,3);assert.equal(w.spawnedCount,2);
+    const ids=w.bodies.map(b=>b.id);
+    assert.equal(w.spawn(0.2,0.2,0.02,0,0,200),null);
+    run(w,1);assert.deepEqual(w.bodies.map(b=>b.id),ids);assert.ok(ids.includes(parent));
+    w.configureMultiplication({...enabled,limit:2});assert.equal(w.count,2);
+    w.configureMultiplication({...enabled,enabled:false,limit:2});
+    assert.ok(w.spawn(0.2,0.2,0.02,0,0,2));assert.equal(w.count,2);
+  }finally{w.dispose();}
+});
+test("G02 200 hard cap and reset clear generation and counters",()=>{
+  const {w}=wallTrial({limit:200,amount:2});
+  try{
+    assert.equal(w.spawnedCount,2);
+    for(let i=0;i<220;i++)w.spawn((i%15)/15,Math.floor(i/15)%15/15,0.015,0,0,9999);
+    assert.equal(w.count,200);
+    const ids=w.bodies.map(b=>b.id);
+    run(w,0.25,{...free,gravity:3});
+    assert.equal(w.count,200);assert.deepEqual(w.bodies.map(b=>b.id),ids);
+    assert.ok(w.bodies.every(b=>[b.x,b.y,b.vx,b.vy].every(Number.isFinite)));
+    w.seed();assert.equal(w.count,8);assert.equal(w.spawnedCount,0);assert.ok(w.bodies.every(b=>b.generation===0));
+  }finally{w.dispose();}
+});

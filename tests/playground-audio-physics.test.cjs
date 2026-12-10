@@ -32,7 +32,7 @@ test("silent demo signal changes with time and provides valid waveform and spect
 test("room coordinates preserve square simulation and schemas clamp values",()=>{
   assert.deepEqual(roomCoordinates(0.5,0.5,800,400),[0.5,0.5]);
   assert.deepEqual(roomCoordinates(0,0,800,400),[0,0]);
-  assert.equal(normalizeValues(gravitySchema,{limit:10000}).limit,100);
+  assert.equal(normalizeValues(gravitySchema,{limit:10000}).limit,200);
   assert.equal(normalizeValues(audioSchema,{smoothing:5}).smoothing,0.95);
   for(const slug of ["fluid","formula","typography","particles","audio","gravity"])assert.equal(experiments.find(e=>e.slug===slug).status,"ready");
 });
