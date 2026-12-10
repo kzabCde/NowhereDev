@@ -177,7 +177,7 @@ test("native fullscreen is canvas-only and exits without resetting canvas",async
 });
 
 
-for(const slug of slugs)test(slug+" RGB palette changes actual canvas pixels and survives fullscreen",async({page})=>{
+for(const slug of slugs)test(slug+" RGB palette changes actual canvas pixels and survives fullscreen",async({page,browserName})=>{
   await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
   const {shell,canvas}=await open(page,slug);
   const selector=shell.locator("aside select").filter({has:page.locator('option[value="custom"]')});
@@ -185,16 +185,26 @@ for(const slug of slugs)test(slug+" RGB palette changes actual canvas pixels and
   const primary=shell.getByLabel("Primary color",{exact:true});
   const secondary=shell.getByLabel("Secondary color",{exact:true});
   const background=shell.getByLabel("Background color",{exact:true});
-  await primary.fill("#ff0000");await secondary.fill("#00ff00");await background.fill("#0000ff");
+  // Commit native color edits and leave platform-picker focus before scrolling.
+  for(const [control,color] of [[primary,"#ff0000"],[secondary,"#00ff00"],[background,"#0000ff"]]){
+    await control.fill(color);await expect(control).toHaveValue(color);await control.blur();
+  }
   await expect(shell.getByRole("slider",{name:"Primary color R"})).toHaveValue("255");
   await expect.poll(()=>canvas.evaluate(el=>{
     const c=el.getContext("2d"),w=el.width,h=el.height,d=c.getImageData(0,0,w,h).data;
     let count=0;for(let i=0;i<d.length;i+=4)if(d[i]===0&&d[i+1]===0&&d[i+2]===255&&d[i+3]===255)count++;
     return count/(w*h);
   })).toBeGreaterThan(0.1);
-  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  const fullscreen=shell.getByRole("button",{name:"Fullscreen",exact:true});
+  await fullscreen.scrollIntoViewIfNeeded();
+  await expect(fullscreen).toBeInViewport();
+  if(browserName==="webkit")await fullscreen.tap();else await fullscreen.click();
+  await expect(shell).toHaveAttribute("data-immersive","true");
+  await expect(shell.locator("aside")).toBeHidden();
   await expect(primary).toBeHidden();
   await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(shell).toHaveAttribute("data-immersive","false");
+  await expect(primary).toBeVisible();
   await expect(primary).toHaveValue("#ff0000");
   await expect(secondary).toHaveValue("#00ff00");
   await expect(background).toHaveValue("#0000ff");
@@ -219,27 +229,38 @@ test("gravity Matter.js moves bodies, retains capacity and resets without recrea
   const {shell,canvas}=await open(page,"gravity");
   await canvas.evaluate(el=>{
     el.dataset.identity="gravity-g01";
-    const c=el.getContext("2d"),arc=c.arc.bind(c);
-    c.arc=(x,y,...args)=>{if(!el.dataset.firstBody)el.dataset.firstBody=JSON.stringify([x,y]);return arc(x,y,...args);};
+    const c=el.getContext("2d"),arc=c.arc.bind(c),clear=c.fillRect.bind(c),fill=c.fillText.bind(c);
+    let first=true;
+    c.fillRect=(...args)=>{first=true;return clear(...args);};
+    c.arc=(x,y,...args)=>{if(first){first=false;el.dataset.firstBody=JSON.stringify([x,y]);}return arc(x,y,...args);};
+    c.fillText=(text,...args)=>{if(String(text).endsWith(" BODIES"))el.dataset.bodyCount=String(text);return fill(text,...args);};
   });
   await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-body-count","9/60 BODIES");
   await expect.poll(()=>canvas.getAttribute("data-first-body")).not.toBeNull();
-  const before=await canvas.getAttribute("data-first-body");
-  await canvas.evaluate(el=>{delete el.dataset.firstBody;const c=el.getContext("2d"),clear=c.fillRect.bind(c);c.fillRect=(...args)=>{delete el.dataset.firstBody;return clear(...args);};});
+  const before=JSON.parse(await canvas.getAttribute("data-first-body"));
   await shell.getByRole("button",{name:"Play",exact:true}).click();
-  await expect.poll(()=>canvas.getAttribute("data-first-body")).not.toBe(before);
+  await expect(canvas).toBeInViewport({ratio:0.25});
+  await expect.poll(async()=>{
+    const raw=await canvas.getAttribute("data-first-body");
+    if(!raw)return 0;
+    const [x,y]=JSON.parse(raw);
+    return Math.hypot(x-before[0],y-before[1]);
+  }).toBeGreaterThan(2);
+  await expect(canvas).toHaveAttribute("data-body-count","9/60 BODIES");
   await shell.getByRole("button",{name:"Pause",exact:true}).click();
   await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-body-count","8/60 BODIES");
   await expect(canvas).toHaveAttribute("data-identity","gravity-g01");
   await expect(shell.getByRole("button",{name:"Play",exact:true})).toBeVisible();
 });
-
 
 test("gravity multiplication fills user cap from real bounces and preserves count through fullscreen",async({page})=>{
   await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
   const {shell,canvas}=await open(page,"gravity");
   await canvas.evaluate(el=>{
-    const ctx=el.getContext("2d"),original=ctx.fillText.bind(ctx);
+    const ctx=el.getContext("2d"),original=ctx.fillText.bind(ctx),clear=ctx.fillRect.bind(ctx);
+    ctx.fillRect=(...args)=>{delete el.dataset.population;return clear(...args);};
     ctx.fillText=(text,...args)=>{
       if(String(text).endsWith(" BODIES"))el.dataset.population=String(text);
       if(String(text).startsWith("SPAWNED "))el.dataset.births=String(text);
@@ -258,8 +279,9 @@ test("gravity multiplication fills user cap from real bounces and preserves coun
   await expect(canvas).toHaveAttribute("data-population","10/10 BODIES");
   await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
   await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).toBeHidden();
-  await expect(canvas).toHaveAttribute("data-population","10/10 BODIES");
+  await expect.poll(()=>canvas.getAttribute("data-population")).toBeNull();
   await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(canvas).toHaveAttribute("data-population","10/10 BODIES");
   await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).toBeChecked();
   await shell.getByRole("button",{name:"Reset",exact:true}).click();
   await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).not.toBeChecked();
