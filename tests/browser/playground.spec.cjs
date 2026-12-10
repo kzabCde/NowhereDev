@@ -269,9 +269,22 @@ test("gravity multiplication fills user cap from real bounces and preserves coun
 test("G03 shape controls spawn non-circle geometry without changing existing bodies",async({page})=>{
   const {shell,canvas}=await open(page,"gravity");
   await shell.getByLabel("Object shape",{exact:true}).selectOption("star");
-  await canvas.evaluate(el=>{const c=el.getContext("2d"),close=c.closePath.bind(c);c.closePath=()=>{el.dataset.polygon="true";return close();};});
+  await canvas.evaluate(el=>{const c=el.getContext("2d"),close=c.closePath.bind(c),begin=c.beginPath.bind(c),line=c.lineTo.bind(c);let edges=0;c.beginPath=()=>{edges=0;return begin();};c.lineTo=(...args)=>{edges++;return line(...args);};c.closePath=()=>{if(edges===9)el.dataset.polygon="true";return close();};});
   await shell.getByRole("button",{name:"Interact at center"}).click();
   await expect(canvas).toHaveAttribute("data-polygon","true");
   await shell.getByLabel("Child shape",{exact:true}).selectOption("random");
   await expect(shell.getByLabel("Child shape",{exact:true})).toHaveValue("random");
+});
+
+test("G04 world controls change boundary and obstacle geometry without replacing canvas or losing body count",async({page})=>{
+  const {shell,canvas}=await open(page,"gravity");
+  await canvas.evaluate(el=>{el.dataset.identity="world-g04";const c=el.getContext("2d"),fill=c.fillText.bind(c);c.fillText=(text,...args)=>{if(String(text).endsWith(" BODIES"))el.dataset.worldCount=String(text);return fill(text,...args);};});
+  await shell.getByLabel("World boundary",{exact:true}).selectOption("triangle");
+  await shell.getByLabel("Obstacle layout",{exact:true}).selectOption("pegs");
+  await shell.getByRole("slider",{name:"Gravity direction (°)",exact:true}).fill("90");
+  await expect(canvas).toHaveAttribute("data-world-count","8/60 BODIES");
+  await expect(canvas).toHaveAttribute("data-identity","world-g04");
+  await shell.getByLabel("World boundary",{exact:true}).selectOption("wrap");
+  await expect(shell.getByLabel("World boundary",{exact:true})).toHaveValue("wrap");
+  await expect(canvas).toHaveAttribute("data-world-count","8/60 BODIES");
 });

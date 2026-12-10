@@ -1,5 +1,6 @@
 import { Bodies, Body, Composite, Engine, Events } from "matter-js";
-import { createShape, chooseShape, shapeSettings, DEFAULT_SHAPE, type Shape, type ShapeSettings } from "./shapes";
+import { boundaryPoints, gravityVector, insideBoundary, obstacleSpecs, projectInside, wrapPoint, worldSettings, DEFAULT_WORLD, type WorldSettings } from "./world";
+import { createShape, chooseShape, shapeSettings, DEFAULT_SHAPE, type Shape, type ShapeSettings, type Point } from "./shapes";
 import { DEFAULT_GRAVITY, DEFAULT_MULTIPLICATION, multiplicationSettings, FIXED_STEP, MAX_BODIES, type GravitySettings, type MultiplicationSettings } from "./model";
 
 // Keep physics in a fixed 1000-unit room; resize only affects the canvas projection.
@@ -15,7 +16,11 @@ export type SpawnResult={id:number}|null;
 
 export class GravityWorld {
   private readonly engine=Engine.create({enableSleeping:false,positionIterations:8,velocityIterations:6,constraintIterations:2});
-  private readonly walls:Body[];
+  private walls:Body[]=[];
+  private obstacles:Body[]=[];
+  private worldConfig={...DEFAULT_WORLD};
+  private boundary:Point[]=boundaryPoints(DEFAULT_WORLD);
+  private suppressBirthSteps=0;
   private readonly dynamic:Body[]=[];
   private settings:GravitySettings={...DEFAULT_GRAVITY};
   private readonly events:CollisionEvent[]=[];
@@ -29,13 +34,7 @@ export class GravityWorld {
   private disposed=false;
 
   constructor(private readonly random:()=>number=Math.random){
-    this.walls=[
-      Bodies.rectangle(-WALL/2,SIZE/2,WALL,SIZE+WALL*2,{isStatic:true,label:"wall:left"}),
-      Bodies.rectangle(SIZE+WALL/2,SIZE/2,WALL,SIZE+WALL*2,{isStatic:true,label:"wall:right"}),
-      Bodies.rectangle(SIZE/2,-WALL/2,SIZE,WALL,{isStatic:true,label:"wall:top"}),
-      Bodies.rectangle(SIZE/2,SIZE+WALL/2,SIZE,WALL,{isStatic:true,label:"wall:bottom"}),
-    ];
-    Composite.add(this.engine.world,this.walls);
+    this.rebuildStatics();
     this.applySettings(this.settings);
     // Capture contact transitions only, not every frame of a persistent overlap.
     // Keep an external bounded event queue and a separate per-step rule queue.
@@ -61,7 +60,7 @@ export class GravityWorld {
       if(this.events.length===MAX_EVENTS)this.events.shift();
       const contact:CollisionEvent={phase,kind:a.isStatic||b.isStatic?"wall":"body",a:a.id,b:b.id,impact,normal:{x:normal.x,y:normal.y},time:time/1000};
       this.events.push(contact);
-      if(phase==="start"&&this.multiplication.enabled&&this.stepStarts.length<MAX_EVENTS)this.stepStarts.push(contact);
+      if(phase==="start"&&this.suppressBirthSteps===0&&this.multiplication.enabled&&this.stepStarts.length<MAX_EVENTS)this.stepStarts.push(contact);
     }
   }
   drainCollisions():CollisionEvent[]{return this.events.splice(0);}
@@ -70,6 +69,68 @@ export class GravityWorld {
       const v=Body.getVelocity(b),meta=this.ancestry.get(b.id)!;
       return {id:b.id,x:b.position.x/SIZE,y:b.position.y/SIZE,vx:v.x/VELOCITY_SCALE,vy:v.y/VELOCITY_SCALE,r:meta.radius,angle:b.angle,angularVelocity:Body.getAngularVelocity(b)*60,generation:meta.generation,shape:meta.shape,mass:b.mass,density:meta.density};
     });
+  }
+  get boundaryOutline():readonly Point[]{return this.boundary;}
+  get obstacleOutlines():Point[][]{return this.obstacles.map(b=>b.vertices.map(v=>({x:v.x/SIZE,y:v.y/SIZE})));}
+  configureWorld(raw:Partial<WorldSettings>){
+    if(this.disposed)return;
+    const next=worldSettings(raw),old=this.worldConfig;
+    const rebuild=next.boundary!==old.boundary||next.orientation!==old.orientation&&next.boundary!=="wrap"||next.obstacles!==old.obstacles;
+    if(!rebuild&&next.direction===old.direction&&next.wind===old.wind){this.worldConfig=next;return;}
+    this.worldConfig=next;
+    if(rebuild){
+      this.boundary=boundaryPoints(next);this.rebuildStatics();
+      // Reposition only bodies that no longer fit. Retain IDs, velocity and ancestry.
+      for(const b of this.dynamic){
+        const r=this.radiusOf(b),p={x:b.position.x/SIZE,y:b.position.y/SIZE};
+        const q=this.spawnPosition(p,r);
+        if(q&&(Math.abs(q.x-p.x)>1e-8||Math.abs(q.y-p.y)>1e-8))Body.setPosition(b,{x:q.x*SIZE,y:q.y*SIZE});
+        else if(!q){const fallback=projectInside(p,r,this.boundary);Body.setPosition(b,{x:fallback.x*SIZE,y:fallback.y*SIZE});}
+      }
+      Engine.clear(this.engine);this.contacts.clear();this.events.length=0;this.stepStarts.length=0;this.suppressBirthSteps=1;
+    }
+    this.applySettings(this.settings);
+  }
+  private rebuildStatics(){
+    Composite.remove(this.engine.world,[...this.walls,...this.obstacles]);
+    const opts={isStatic:true,label:"wall:boundary"};
+    // Extrude each inner edge radially outward to form a closed convex wall ring.
+    this.walls=this.worldConfig.boundary==="square"&&this.worldConfig.orientation===0?[
+      Bodies.rectangle(-WALL/2,SIZE/2,WALL,SIZE+WALL*2,{...opts,label:"wall:left"}),
+      Bodies.rectangle(SIZE+WALL/2,SIZE/2,WALL,SIZE+WALL*2,{...opts,label:"wall:right"}),
+      Bodies.rectangle(SIZE/2,-WALL/2,SIZE,WALL,{...opts,label:"wall:top"}),
+      Bodies.rectangle(SIZE/2,SIZE+WALL/2,SIZE,WALL,{...opts,label:"wall:bottom"}),
+    ]:this.boundary.map((a,i)=>{
+      const b=this.boundary[(i+1)%this.boundary.length],outer=(p:Point)=>({x:0.5+(p.x-0.5)*1.7,y:0.5+(p.y-0.5)*1.7});
+      const vertices=[a,b,outer(b),outer(a)].map(p=>({x:p.x*SIZE,y:p.y*SIZE}));
+      // Matter fromVertices centers the polygon at the requested point. Compute its area centroid.
+      let twice=0,cx=0,cy=0;
+      for(let j=0;j<vertices.length;j++){const p=vertices[j],q=vertices[(j+1)%vertices.length],cross=p.x*q.y-q.x*p.y;twice+=cross;cx+=(p.x+q.x)*cross;cy+=(p.y+q.y)*cross;}
+      return Bodies.fromVertices(cx/(3*twice),cy/(3*twice),[vertices],opts);
+    });
+    this.obstacles=obstacleSpecs(this.worldConfig.obstacles).map(spec=>{
+      const radius=spec.circle?spec.width/2:Math.hypot(spec.width,spec.height)/2;
+      const p=projectInside(spec,radius+0.005,this.boundary);
+      const options={isStatic:true,label:"wall:obstacle"};
+      return spec.circle?Bodies.circle(p.x*SIZE,p.y*SIZE,spec.width*SIZE/2,options):Bodies.rectangle(p.x*SIZE,p.y*SIZE,spec.width*SIZE,spec.height*SIZE,{...options,angle:spec.angle});
+    });
+    Composite.add(this.engine.world,[...this.walls,...this.obstacles]);
+  }
+  private clearOfObstacles(p:Point,r:number){
+    // Conservative circle vs obstacle AABB; avoids initial penetration even for rotated shapes.
+    return this.obstacles.every(b=>{
+      const x=bound(p.x,b.bounds.min.x/SIZE,b.bounds.max.x/SIZE),y=bound(p.y,b.bounds.min.y/SIZE,b.bounds.max.y/SIZE);
+      return Math.hypot(p.x-x,p.y-y)>=r+0.002;
+    });
+  }
+  private spawnPosition(p:Point,r:number):Point|null{
+    const q=projectInside(p,r,this.boundary);
+    if(this.clearOfObstacles(q,r))return q;
+    for(let ring=1;ring<=6;ring++)for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,d=ring*0.045,candidate=projectInside({x:q.x+Math.cos(a)*d,y:q.y+Math.sin(a)*d},r,this.boundary);
+      if(this.clearOfObstacles(candidate,r))return candidate;
+    }
+    return null;
   }
   configureShape(raw:Partial<ShapeSettings>){if(!this.disposed)this.shapeConfig=shapeSettings(raw);}
   private radiusOf(b:Body){return this.ancestry.get(b.id)?.radius??0.03;}
@@ -83,8 +144,8 @@ export class GravityWorld {
     this.trim(next.limit);
   }
   private applySettings(settings:GravitySettings){
-    this.engine.gravity.x=0;this.engine.gravity.y=settings.gravity;this.engine.gravity.scale=SIZE/1_000_000;
-    for(const b of [...this.walls,...this.dynamic]){
+    const g=gravityVector(settings.gravity,this.worldConfig);this.engine.gravity.x=g.x;this.engine.gravity.y=g.y;this.engine.gravity.scale=SIZE/1_000_000;
+    for(const b of [...this.walls,...this.obstacles,...this.dynamic]){
       b.restitution=settings.restitution;
       b.friction=settings.friction;
       b.frictionStatic=0;
@@ -112,9 +173,10 @@ export class GravityWorld {
     // Classic mode preserves manual eviction; multiply mode never replaces a body at capacity.
     const capacity=this.multiplication.enabled?Math.min(n,this.multiplication.limit):n;
     if(this.multiplication.enabled&&this.dynamic.length>=capacity)return null;
+    const radius=bound(this.shapeConfig.randomSize?r*(0.5+this.random()*0.5):r,0.015,0.06,0.03);
+    const p=this.spawnPosition({x,y},radius);if(!p)return null;
     this.removeOldest(Math.max(0,this.dynamic.length-capacity+1));
-    const radius=this.shapeConfig.randomSize?r*(0.5+this.random()*0.5):r;
-    return this.addBody(x,y,radius,vx,vy,0,0,chooseShape(this.shapeConfig.shape,this.random),this.shapeConfig.density,this.shapeConfig.rotation,this.shapeConfig.spin);
+    return this.addBody(p.x,p.y,radius,vx,vy,0,0,chooseShape(this.shapeConfig.shape,this.random),this.shapeConfig.density,this.shapeConfig.rotation,this.shapeConfig.spin);
   }
   private addBody(x:number,y:number,r:number,vx:number,vy:number,generation:number,readyAt:number,shape:Shape,density:number,rotation:boolean,spin:number):SpawnResult{
     const radius=bound(r,0.015,0.06,0.03);
@@ -130,7 +192,7 @@ export class GravityWorld {
   seed(){
     if(this.disposed)return;
     this.removeOldest(this.dynamic.length);Engine.clear(this.engine);
-    this.accumulator=0;this.events.length=0;this.stepStarts.length=0;this.autoSpawned=0;this.ancestry.clear();this.contacts.clear();
+    this.accumulator=0;this.events.length=0;this.stepStarts.length=0;this.autoSpawned=0;this.ancestry.clear();this.contacts.clear();this.suppressBirthSteps=0;
     for(let i=0;i<8;i++)this.spawn(0.22+(i%4)*0.18,0.2+Math.floor(i/4)*0.16,0.026+(i%3)*0.006,(i%2?1:-1)*0.12,0,MAX_BODIES);
   }
   advance(delta:number,settings:GravitySettings){
@@ -152,13 +214,16 @@ export class GravityWorld {
         if(Math.abs(v.x)>max||Math.abs(v.y)>max)Body.setVelocity(b,{x:bound(v.x,-max,max),y:bound(v.y,-max,max)});
         // Thick static walls normally resolve contacts; recover only escaped centers
         // after extreme overlap, without overriding normal contact impulses.
-        if(b.position.x<0||b.position.x>SIZE||b.position.y<0||b.position.y>SIZE){
-          const r=this.radiusOf(b)*SIZE;
-          Body.setPosition(b,{x:bound(b.position.x,r,SIZE-r),y:bound(b.position.y,r,SIZE-r)});
-          Body.setVelocity(b,{x:0,y:0});
+        const p={x:b.position.x/SIZE,y:b.position.y/SIZE};
+        if(this.worldConfig.boundary==="wrap"){
+          if(p.x<0||p.x>=1||p.y<0||p.y>=1){const q=wrapPoint(p);Body.setPosition(b,{x:q.x*SIZE,y:q.y*SIZE});}
+        }else if(!insideBoundary(p,0,this.boundary)){
+          const q=projectInside(p,this.radiusOf(b),this.boundary);
+          Body.setPosition(b,{x:q.x*SIZE,y:q.y*SIZE});Body.setVelocity(b,{x:0,y:0});
         }
       }
       this.multiplyContacts();
+      if(this.suppressBirthSteps>0)this.suppressBirthSteps--;
     }
   }
   private multiplyContacts(){
@@ -203,7 +268,7 @@ export class GravityWorld {
     for(let ring=0;ring<2;ring++)for(let i=0;i<8;i++){
       const angle=phase+i*Math.PI/4+ring*Math.PI/8,dx=Math.cos(angle),dy=Math.sin(angle);
       const distance=pr+radius+0.004+ring*(radius*2+0.004),x=px+dx*distance,y=py+dy*distance;
-      if(x<radius||x>1-radius||y<radius||y>1-radius)continue;
+      if(!insideBoundary({x,y},radius,this.boundary)||!this.clearOfObstacles({x,y},radius))continue;
       if(this.dynamic.some(b=>Math.hypot(x-b.position.x/SIZE,y-b.position.y/SIZE)<radius+this.radiusOf(b)+0.002))continue;
       // Child inherits part of the post-collision parent velocity and an outward component.
       return this.addBody(x,y,radius,(velocity.x/VELOCITY_SCALE*0.5+dx*0.6)*rule.childSpeed,(velocity.y/VELOCITY_SCALE*0.5+dy*0.6)*rule.childSpeed,generation,time+rule.cooldown,shape,meta.density,meta.rotation,this.shapeConfig.spin);
@@ -214,6 +279,6 @@ export class GravityWorld {
     if(this.disposed)return;
     this.disposed=true;Events.off(this.engine,"collisionStart");Events.off(this.engine,"collisionEnd");
     Composite.clear(this.engine.world,false,true);Engine.clear(this.engine);
-    this.dynamic.length=0;this.events.length=0;this.stepStarts.length=0;this.ancestry.clear();this.autoSpawned=0;this.accumulator=0;
+    this.dynamic.length=0;this.events.length=0;this.stepStarts.length=0;this.ancestry.clear();this.contacts.clear();this.walls=[];this.obstacles=[];this.autoSpawned=0;this.accumulator=0;
   }
 }

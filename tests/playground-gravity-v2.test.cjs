@@ -246,3 +246,54 @@ test("G03 child shape may use selected shape instead of parent",()=>{
     run(w,0.3);assert.equal(w.bodies[0].shape,"circle");assert.equal(w.bodies[1].shape,"triangle");
   }finally{w.dispose();}
 });
+
+const {worldSettings,boundaryPoints,insideBoundary,projectInside,gravityVector,DEFAULT_WORLD}=load(root+"/world.ts");
+test("G04 all closed boundaries are convex, normalized and project a conservative body radius inside",()=>{
+  for(const boundary of ["square","circle","triangle","hexagon"])for(const orientation of [0,35,90,180]){
+    const points=boundaryPoints(worldSettings({boundary,orientation}));
+    assert.ok(points.length>=3&&points.every(p=>p.x>=-1e-8&&p.x<=1+1e-8&&p.y>=-1e-8&&p.y<=1+1e-8));
+    const p=projectInside({x:0,y:1},0.06,points);assert.ok(insideBoundary(p,0.06,points));
+  }
+  assert.deepEqual(boundaryPoints(worldSettings({boundary:"wrap"})),[]);
+});
+test("G04 directional gravity and wind use room coordinates with old downward default",()=>{
+  assert.deepEqual(gravityVector(1.4,DEFAULT_WORLD),{x:0,y:1.4});
+  const w=new GravityWorld();w.configureWorld({direction:90,wind:0.5});
+  try{w.spawn(0.5,0.5,0.03,0,0,60);run(w,0.2,{...free,gravity:1});const b=w.bodies[0];assert.ok(b.x>0.52&&Math.abs(b.y-0.5)<1e-6);}
+  finally{w.dispose();}
+});
+test("G04 polygon and circle boundaries have actual Matter wall impacts",()=>{
+  for(const boundary of ["circle","triangle","hexagon"]){
+    const w=new GravityWorld();w.configure(free);w.configureWorld({boundary});
+    try{
+      const id=w.spawn(0.5,0.5,0.025,1,0,60).id;run(w,0.6);
+      assert.ok(w.drainCollisions().some(e=>e.phase==="start"&&e.kind==="wall"&&[e.a,e.b].includes(id)),boundary);
+      assert.ok(insideBoundary(w.bodies[0],0,w.boundaryOutline),boundary);
+    }finally{w.dispose();}
+  }
+});
+test("G04 open boundary wraps without wall collision or artificial births",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);w.configureWorld({boundary:"wrap"});w.configureMultiplication({...enabled});
+  try{w.spawn(0.9,0.5,0.03,1,0,60);run(w,0.25);assert.ok(w.bodies[0].x<0.3&&w.bodies[0].vx>0.9);assert.equal(w.spawnedCount,0);assert.ok(!w.drainCollisions().some(e=>e.kind==="wall"));}
+  finally{w.dispose();}
+});
+test("G04 real obstacle collisions participate in G02 wall-trigger multiplication",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);w.configureWorld({obstacles:"divider"});w.configureMultiplication({...enabled});
+  try{
+    const id=w.spawn(0.2,0.5,0.025,1,0,60).id;run(w,0.4);
+    assert.equal(w.obstacleOutlines.length,1);
+    assert.ok(w.drainCollisions().some(e=>e.kind==="wall"&&e.phase==="start"&&[e.a,e.b].includes(id)));
+    assert.ok(w.spawnedCount>0);
+  }finally{w.dispose();}
+});
+test("G04 changing world retains body identity and generation, removes old obstacles and fits centers",()=>{
+  const {w}=wallTrial({amount:2});
+  try{
+    const before=w.bodies.map(b=>({id:b.id,generation:b.generation,shape:b.shape}));
+    w.configureWorld({boundary:"triangle",orientation:35,obstacles:"pegs"});assert.equal(w.obstacleOutlines.length,3);
+    assert.deepEqual(w.bodies.map(b=>({id:b.id,generation:b.generation,shape:b.shape})),before);
+    assert.ok(w.bodies.every(b=>insideBoundary(b,b.r,w.boundaryOutline)));
+    w.configureWorld({boundary:"square",obstacles:"none"});assert.equal(w.obstacleOutlines.length,0);
+    assert.equal(w.count,before.length);
+  }finally{w.dispose();}
+});

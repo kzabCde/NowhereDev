@@ -3,6 +3,7 @@ import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { multiplicationFromValues, roomCoordinates, type GravitySettings } from "./model";
 import { GravityWorld } from "./physics";
 import { outline, shapeFromValues } from "./shapes";
+import { worldFromValues } from "./world";
 export const gravityRenderer:RendererFactory=canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
   const world=new GravityWorld();let seeded=false;
@@ -16,7 +17,7 @@ export const gravityRenderer:RendererFactory=canvas=>{
     },
     draw({width,height,pixelRatio,delta,values}){
       const settings:GravitySettings={gravity:Number(values.gravity),restitution:Number(values.restitution),friction:Number(values.friction),drag:Number(values.drag)};
-      const limit=Number(values.limit);world.configure(settings);world.configureShape(shapeFromValues(values));world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
+      const limit=Number(values.limit);world.configure(settings);world.configureWorld(worldFromValues(values));world.configureShape(shapeFromValues(values));world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
       if(!seeded){world.seed();seeded=true;world.trim(limit);}
       for(const event of pending){
         const [x,y]=roomCoordinates(event.start.x,event.start.y,width,height);
@@ -30,10 +31,18 @@ export const gravityRenderer:RendererFactory=canvas=>{
       const side=Math.max(1,Math.min(width,height)*0.9),ox=(width-side)/2,oy=(height-side)/2;
       const colors=paletteFor("gravity",values),ink=colors.primary;
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);ctx.fillStyle=colors.background;ctx.fillRect(0,0,width,height);
-      ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.5):"#555b5e";ctx.lineWidth=1;ctx.strokeRect(ox,oy,side,side);
+      ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.5):"#555b5e";ctx.lineWidth=1;
+      const path=(points:readonly {x:number;y:number}[])=>{ctx.beginPath();points.forEach((p,i)=>{if(i===0)ctx.moveTo(ox+p.x*side,oy+p.y*side);else ctx.lineTo(ox+p.x*side,oy+p.y*side);});ctx.closePath();};
+      const boundary=world.boundaryOutline;
+      if(values.boundary==="square"&&Number(values.worldOrientation)===0||values.boundary===undefined)ctx.strokeRect(ox,oy,side,side);
+      else if(boundary.length){path(boundary);ctx.stroke();}
+      else{ctx.setLineDash([5,5]);ctx.strokeRect(ox,oy,side,side);ctx.setLineDash([]);}
+      ctx.save();if(boundary.length){path(boundary);ctx.clip();}
       ctx.beginPath();ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.16):"#292e31";
       for(let i=1;i<10;i++){const p=i*side/10;ctx.moveTo(ox+p,oy);ctx.lineTo(ox+p,oy+side);ctx.moveTo(ox,oy+p);ctx.lineTo(ox+side,oy+p);}
-      ctx.stroke();
+      ctx.stroke();ctx.restore();
+      ctx.strokeStyle=colors.secondary;ctx.fillStyle=blend(colors.background,colors.secondary,0.25);
+      for(const obstacle of world.obstacleOutlines){path(obstacle);ctx.fill();ctx.stroke();}
       ctx.strokeStyle=ink;ctx.fillStyle=ink;ctx.lineWidth=1.4;
       for(const [index,b] of world.bodies.entries()){
         ctx.strokeStyle=colors.custom&&index%2?colors.secondary:ink;
