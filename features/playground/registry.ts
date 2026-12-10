@@ -30,3 +30,14 @@ export const experiments: readonly Experiment[] = [
 export function getExperiment(slug: string): Experiment | undefined {
   return experiments.find((item) => item.slug === slug);
 }
+
+export type GalleryFilter = "all" | Category;
+export const galleryFilters: readonly GalleryFilter[] = [
+  "all", "graphics", "mathematics", "typography", "audio", "physics", "ai",
+];
+export function filterExperiments(filter: GalleryFilter): readonly Experiment[] {
+  return filter === "all" ? experiments : experiments.filter((item) => item.category === filter);
+}
+export function galleryCounts(): Record<GalleryFilter, number> {
+  return Object.fromEntries(galleryFilters.map((filter) => [filter, filterExperiments(filter).length])) as Record<GalleryFilter, number>;
+}
