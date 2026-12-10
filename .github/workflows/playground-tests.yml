@@ -1,0 +1,34 @@
+name: Playground unit tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'features/playground/**'
+      - 'app/playground/**'
+      - 'tests/playground-*.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/playground-tests.yml'
+  push:
+    branches: ['feat/interactive-playground']
+    paths:
+      - 'features/playground/**'
+      - 'app/playground/**'
+      - 'tests/playground-*.test.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/playground-tests.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:playground

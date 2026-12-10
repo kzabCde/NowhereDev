@@ -21,3 +21,9 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - ExperimentShell integrates accessible controls, native fullscreen with expanded fallback, versioned local presets scoped by slug, no external requests. Use a stable schema/factory and key the shell by experiment slug when switching modules.
 - Infrastructure-only /playground/engine-preview route is noindex and linked from planned detail pages; no experiment status changes. M04–M07 must implement actual renderers and register playable entries separately. Non-Canvas renderers can introduce adapters as needed.
 - Test npm run test:playground and npm run build. Browser checklist: Play/Pause/Reset/Randomize, slider/checkbox/select/text, preset save/load/delete/reload and storage denial, native/fallback fullscreen, mobile layout, reduced motion, background tab pause, navigation and cleanup. Browser results must be verified separately.
+
+## M04 implementation
+- EXP.002 Form & Formula: four real parametric curve families, frequency, phase, amplitude, layers, stroke, palette and grid. Spirograph closes over the correct rational period. Bounded sampling.
+- EXP.003 Type in Motion: user text, four motion patterns, font family and weight, scaling, layer count/spacing, strength/speed, outline and color inversion. Draw whole strings to preserve browser text shaping; no external font downloads.
+- Both use shared M03 shell and lazy client modules, isolated presets and paused initial frame. Only these two entries are marked ready in the draft; remaining six stay planned. Ready routes enter sitemap.
+- Automated model and mocked Canvas renderer tests added; GitHub Actions runs all Playground unit tests on PRs touching the feature. Browser verification (Thai rendering, text fit, presets, motion, mobile and fullscreen) remains a separate release gate. PNG/video export is M08, not M04.
