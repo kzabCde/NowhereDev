@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { canvasSize, frameDelta, type Renderer, type RendererFactory } from "./runtime";
+import { canvasSize, frameDelta, pointerSample, type PointerSample, type Renderer, type RendererFactory } from "./runtime";
 import type { Values } from "./parameters";
 
 export function useExperimentCanvas(factory: RendererFactory, values: Values, playing: boolean, resetToken: number) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef({ values, playing });
   const invalidate = useRef<() => void>(() => {});
+  const interact = useRef<() => void>(() => {});
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -58,13 +59,54 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       if (!latest.current.playing || motion.matches) previous = null;
       if (!stopped && !document.hidden && raf === null) raf = requestAnimationFrame(tick);
     };
-    const visibility = () => { if (document.hidden) cancel(); else schedule(); };
+    let activeId: number | null = null;
+    let sample: PointerSample | undefined;
+    const deliver = (next: PointerSample) => {
+      if (stopped || !renderer?.pointer) return;
+      try { renderer.pointer(next); schedule(); } catch { fail(); }
+    };
+    const updatePointer = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      sample = pointerSample((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, sample);
+      deliver(sample);
+    };
+    const down = (event: PointerEvent) => {
+      if (!renderer?.pointer || activeId !== null || event.button !== 0) return;
+      activeId = event.pointerId;
+      sample = undefined;
+      try { canvas.setPointerCapture(event.pointerId); } catch { /* pointer may already be gone */ }
+      updatePointer(event);
+    };
+    const move = (event: PointerEvent) => { if (event.pointerId === activeId) updatePointer(event); };
+    const release = () => {
+      const id = activeId;
+      activeId = null;
+      if (sample) deliver({ ...sample, dx: 0, dy: 0, active: false });
+      sample = undefined;
+      if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    };
+    const up = (event: PointerEvent) => { if (event.pointerId === activeId) release(); };
+    const visibility = () => { if (document.hidden) { release(); cancel(); } else schedule(); };
     const onMotion = () => { cancel(); schedule(); };
     let observer: ResizeObserver | undefined;
     setError(false);
     try {
       renderer = factory(canvas);
       invalidate.current = schedule;
+      if (renderer.pointer) {
+        interact.current = () => {
+          const center = pointerSample(0.5, 0.5);
+          deliver(center);
+          deliver({ ...center, active: false });
+        };
+        canvas.addEventListener("pointerdown", down);
+        canvas.addEventListener("pointermove", move);
+        canvas.addEventListener("pointerup", up);
+        canvas.addEventListener("pointercancel", up);
+        canvas.addEventListener("lostpointercapture", up);
+        window.addEventListener("blur", release);
+      }
       if (typeof ResizeObserver !== "undefined") {
         observer = new ResizeObserver(schedule);
         observer.observe(canvas);
@@ -77,7 +119,15 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     return () => {
       stopped = true;
       cancel();
+      release();
       invalidate.current = () => {};
+      interact.current = () => {};
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", up);
+      canvas.removeEventListener("lostpointercapture", up);
+      window.removeEventListener("blur", release);
       observer?.disconnect();
       window.removeEventListener("resize", schedule);
       document.removeEventListener("visibilitychange", visibility);
@@ -86,5 +136,5 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
     };
   }, [factory, resetToken]);
 
-  return { canvasRef, error };
+  return { canvasRef, error, interact };
 }

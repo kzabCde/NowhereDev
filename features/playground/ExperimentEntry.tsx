@@ -7,7 +7,9 @@ import { categories, type Experiment } from "./registry";
 
 const FormulaExperiment = dynamic(() => import("./experiments/formula/FormulaExperiment"), { ssr: false });
 const TypographyExperiment = dynamic(() => import("./experiments/typography/TypographyExperiment"), { ssr: false });
-const modules: Partial<Record<string, typeof FormulaExperiment>> = { formula: FormulaExperiment, typography: TypographyExperiment };
+const FluidExperiment = dynamic(() => import("./experiments/fluid/FluidExperiment"), { ssr: false });
+const ParticleExperiment = dynamic(() => import("./experiments/particles/ParticleExperiment"), { ssr: false });
+const modules: Partial<Record<string, typeof FormulaExperiment>> = { formula: FormulaExperiment, typography: TypographyExperiment, fluid: FluidExperiment, particles: ParticleExperiment };
 
 export default function ExperimentEntry({ experiment }: { experiment: Experiment }) {
   const { language } = useLanguage();

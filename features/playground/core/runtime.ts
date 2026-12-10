@@ -4,7 +4,14 @@ export type Frame = {
   width: number; height: number; pixelRatio: number;
   elapsed: number; delta: number; values: Values;
 };
+export type PointerSample = { x: number; y: number; dx: number; dy: number; active: boolean };
+export function pointerSample(x: number, y: number, previous?: PointerSample): PointerSample {
+  const clamp = (v: number) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 0.5));
+  const nx = clamp(x), ny = clamp(y);
+  return { x: nx, y: ny, dx: previous?.active ? Math.max(-0.2, Math.min(0.2, nx - previous.x)) : 0, dy: previous?.active ? Math.max(-0.2, Math.min(0.2, ny - previous.y)) : 0, active: true };
+}
 export type Renderer = {
+  pointer?: (sample: PointerSample) => void;
   resize?: (width: number, height: number, pixelRatio: number) => void;
   draw: (frame: Frame) => void;
   dispose: () => void;

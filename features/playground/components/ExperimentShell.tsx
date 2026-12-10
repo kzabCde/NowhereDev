@@ -10,7 +10,7 @@ import ControlPanel from "./ControlPanel";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema, factory }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory }) {
+export default function ExperimentShell({ slug, schema, factory, interactive = false }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean }) {
   const { language } = useLanguage();
   const th = language === "th";
   const [values, setValues] = useState(() => normalizeValues(schema, null));
@@ -26,7 +26,7 @@ export default function ExperimentShell({ slug, schema, factory }: { slug: strin
   const root = useRef<HTMLDivElement>(null);
   const fullButton = useRef<HTMLButtonElement>(null);
   const wasFull = useRef(false);
-  const { canvasRef, error } = useExperimentCanvas(factory, values, playing, resetToken);
+  const { canvasRef, error, interact } = useExperimentCanvas(factory, values, playing, resetToken);
 
   useEffect(() => {
     try { setPresets(parsePresets(localStorage.getItem(presetKey(slug)), schema)); }
@@ -93,11 +93,12 @@ export default function ExperimentShell({ slug, schema, factory }: { slug: strin
         <button className={button} type="button" onClick={() => { setValues(normalizeValues(schema, null)); setPlaying(false); setResetToken((token) => token + 1); }}>{th ? "รีเซ็ต" : "Reset"}</button>
         <button className={button} type="button" onClick={() => setValues((current) => randomizeValues(schema, current))}>{th ? "สุ่มค่า" : "Randomize"}</button>
         <button ref={fullButton} className={button} type="button" aria-pressed={full || expanded} onClick={toggleFullscreen}>{full || expanded ? (th ? "ออกจากโหมดเต็มจอ" : "Exit fullscreen") : (th ? "เต็มจอ" : "Fullscreen")}</button>
+        {interactive && <button className={button} type="button" disabled={error} onClick={() => interact.current()}>{th ? "โต้ตอบที่จุดกลาง" : "Interact at center"}</button>}
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>
       <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="relative min-w-0 bg-[#101315]">
-          <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${full || expanded ? "h-[55dvh]" : "h-[clamp(16rem,55vw,34rem)]"}`} />
+          <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${full || expanded ? "h-[55dvh]" : "h-[clamp(16rem,55vw,34rem)]"}`} />
           {error && <div role="alert" className="absolute inset-0 grid place-content-center gap-3 bg-background p-6 text-center">
             <p>{th ? "ไม่สามารถแสดงผลได้" : "Renderer unavailable."}</p>
             <button type="button" className={button} onClick={() => setResetToken((token) => token + 1)}>{th ? "ลองใหม่" : "Retry"}</button>

@@ -27,3 +27,9 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - EXP.003 Type in Motion: user text, four motion patterns, font family and weight, scaling, layer count/spacing, strength/speed, outline and color inversion. Draw whole strings to preserve browser text shaping; no external font downloads.
 - Both use shared M03 shell and lazy client modules, isolated presets and paused initial frame. Only these two entries are marked ready in the draft; remaining six stay planned. Ready routes enter sitemap.
 - Automated model and mocked Canvas renderer tests added; GitHub Actions runs all Playground unit tests on PRs touching the feature. Browser verification (Thai rendering, text fit, presets, motion, mobile and fullscreen) remains a separate release gate. PNG/video export is M08, not M04.
+
+## M05 implementation
+- Fluid Dynamics: CPU stable-fluids approximation (implicit viscosity/dye diffusion, pressure projection, semi-Lagrangian advection, dye decay, bounded 32/48/64 square grids), pointer dye/momentum injection, palette and velocity overlay. The square simulated domain is stretched to the canvas; not engineering CFD.
+- Particle Theory: up to 3000 CPU particles with spring-damped targets, sphere projection/ring/spiral/grid, attraction/repulsion, rotation, size and trails. Live morph while playing; paused shape changes snap. No GPU or WebGL claim.
+- Shared pointer adapter supports one captured mouse/touch/pen pointer, normalized coordinates, release/cancel/blur/visibility cleanup, and keyboard-accessible center interaction. Existing noninteractive canvases unchanged. Paused interaction renders an explicit step without starting a loop.
+- Four ready experiments in draft; other four remain planned. No dependencies or database added. Browser checks still needed for mobile pointer capture, real rendering, reduced motion and performance at maximum settings.
