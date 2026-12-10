@@ -5,14 +5,12 @@ import type { Language } from "@/components/providers/LanguageProvider";
 import { hexToRgb, rgbToHex } from "../core/colors";
 import type { Parameter, Values } from "../core/parameters";
 
-export default function ControlPanel({ schema, values, onChange, language }: {
-  schema: readonly Parameter[]; values: Values; onChange: (field: Parameter, value: unknown) => void; language: Language;
+export default function ControlPanel({ schema, values, onChange, language, grouped=false }: {
+  schema: readonly Parameter[]; values: Values; onChange: (field: Parameter, value: unknown) => void; language: Language; grouped?: boolean;
 }) {
   const prefix = useId();
   const inputClass = "mt-2 w-full min-w-0 border border-border bg-background min-h-11 px-3 py-2 text-base sm:text-sm";
-  return <fieldset className="min-w-0 space-y-4">
-    <legend className="mb-4 font-mono text-xs uppercase tracking-widest text-muted-foreground">{language === "th" ? "ตัวควบคุม" : "Parameters"}</legend>
-    {schema.map((field) => {
+  const renderFields=(fields:readonly Parameter[])=>fields.map((field) => {
       if (field.kind === "color" && values.palette !== "custom") return null;
       const id = prefix + field.id;
       return <div key={field.id} className="min-w-0">
@@ -39,6 +37,20 @@ export default function ControlPanel({ schema, values, onChange, language }: {
         </div>}
         {field.kind === "text" && <input id={id} type="text" className={inputClass} maxLength={field.maxLength} value={String(values[field.id])} onChange={(e) => onChange(field, e.currentTarget.value)} />}
       </div>;
-    })}
+    });
+  const groups=[
+    {label:{en:"Tools",th:"เครื่องมือ"},ids:"tool toolRadius toolStrength wallThickness"},
+    {label:{en:"World",th:"โลก"},ids:"boundary worldOrientation gravityDirection wind obstacles gravity restitution friction drag centralAttraction"},
+    {label:{en:"Objects",th:"วัตถุ"},ids:"radius limit shape randomSize density rotation spin shapeInheritance"},
+    {label:{en:"Multiplication",th:"การเพิ่มจำนวน"},ids:"fragmentation multiply spawnTrigger spawnAmount spawnChance collisionCooldown minimumImpact generationLimit childScale childSpeed"},
+    {label:{en:"Visuals & RGB",th:"ภาพและ RGB"},ids:"renderQuality showHud visualStyle colorBehavior strokeWidth bodyOpacity glowStrength showTrails trailLength showGrid vectors palette colorPrimary colorSecondary colorBackground"}
+  ];
+  const used=new Set(groups.flatMap(g=>g.ids.split(" ")));
+  return <fieldset className="min-w-0 space-y-4">
+    <legend className="mb-4 font-mono text-xs uppercase tracking-widest text-muted-foreground">{language==="th"?"ตัวควบคุม":"Parameters"}</legend>
+    {grouped?<>{groups.map(g=><details key={g.label.en} open className="border border-border p-2">
+      <summary className="cursor-pointer min-h-11 py-2 text-sm font-medium">{g.label[language]}</summary>
+      <div className="space-y-4">{renderFields(schema.filter(f=>g.ids.split(" ").includes(f.id)))}</div>
+    </details>)}{renderFields(schema.filter(f=>!used.has(f.id)))}</>:renderFields(schema)}
   </fieldset>;
 }

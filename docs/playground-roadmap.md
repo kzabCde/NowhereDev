@@ -58,3 +58,41 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 ## Custom RGB palette follow-up
 - Every shared workspace supports Custom RGB with primary, secondary and background colors, native swatches and independent 0–255 RGB sliders. Existing named palettes retained. Validated hex serialization; existing local presets gain defaults without migration. Randomize/reset and export use existing shared lifecycle. All eight real renderers and engine preview consume palette colors; neural class shapes remain distinguishable, material custom tint maps shading luminance to two colors. Palette controls remain hidden during immersive fullscreen. User may choose low-contrast colors; no automatic overrides.
 - Unit tests exercise RGB conversion, schemas, legacy presets and real renderer mock drawing; browser cases verify actual Canvas background pixels, fullscreen and saved values.
+
+## Gravity Room V2 — one PR, G01–G08
+- G01: Replace circle solver with Matter.js 0.20.0 (types 0.20.2), fixed 120 Hz simulation with six-substep cap, fixed world coordinates, bounded dynamic bodies and normalized renderer snapshots, static walls, settings mapping and bounded collision start/end queue. No Matter Runner or second animation loop. Preserve V1 manual spawn eviction and 100-body cap; automatic multiplication is G02.
+- G02: Collision-triggered multiplication, chance, cooldown, capacity and generation limits.
+- G03: True rigid-body shapes and rotation, shape inheritance.
+- G04: World boundaries, directional gravity, obstacles.
+- G05: Interaction tools.
+- G06: Visual styles and RGB behavior.
+- G07: Mode presets, telemetry and history.
+- G08: Mobile, performance, fullscreen, export and regression.
+G01 changes dependency and lockfile only for Matter.js and its types. Browser and CI verification required; no production deployment. G02–G08 not started.
+
+### G02 — Object Multiplication
+- Optional and off by default (legacy presets unchanged). Wall/body/both collision-start triggers, 1–5 children per event, 0–100% chance, 0.1–3 s per-participant cooldown, minimum relative impact 0.05–3 room units/s, generation 0–12, child radius and launch speed.
+- Fixed-step post-update rule processing: one batch per collision pair, lower-generation eligible parent, both participants cooldown even when chance fails, newborn cooldown, no spawning from persistent contact or queued previous frames. Child placement checks walls and existing circles with bounded local search; skip if crowded. No promise of exact exponential growth. Births are illustrative, not conservation of mass/energy.
+- Existing 60 default and classic manual eviction retained. Hard cap 200; multiplication mode rejects manual and auto spawn at capacity, no automatic eviction. Explicitly lowering the limit removes oldest bodies. Maximum 10 child placement attempts and 12 eligible events per fixed step. Counter and generation summary in canvas; existing RGB, preset, export and fullscreen remain.
+- No new dependencies; G03–G08 not started. Physical-device load and 200-body FPS to verify in G08.
+
+### G03 — Object Shapes
+- Nine shapes plus random; convex Matter polygons, star constructed from ten convex triangle parts, capsule approximated by a convex polygon. Renderer uses matching local outline and body angle. Circumradius semantics retained; density multiplier controls mass through area. Rotation lock and initial spin apply to new bodies; old bodies are unchanged. Child shape can inherit parent, use selected shape or random. Child density/rotation inherited. Compound contacts are aggregated by root-body pair; cooldown and conservative bounding-circle placement preserve G02 capacity. No new dependencies.
+
+### G04 — World Configuration
+- Square, 40-sided circle approximation, triangle, hexagon and open wrap-around; static convex wall ring (original square walls retained). Static orientation 0–360°, directional gravity (0 down, 90 right), horizontal wind, obstacle presets: none, ramps, pegs, divider. Obstacles participate in wall collision events and multiplication. Rebuild static geometry only on world/layout changes; keep dynamic body IDs, shape, generation and velocity, project centers inside where needed and suppress synthetic births on first step. Conservative obstacle AABB placement, no dynamic rotating walls or freehand obstacle editor (future G05/G08). Open wrap is center-based, not toroidal cross-edge collision. No new dependencies.
+
+### G05 — Interaction Tools
+- Nine tools, spawn/fling retains legacy gesture, grab temporarily locks a body, launch existing body, local attract/repel/wind velocity impulses, erase bodies/user walls, drag to create static wall, freeze/unfreeze. Selection persists through fullscreen; no new overlay controls. Pointer queue bounded, cancelled gestures release grab without spawning or drawing wall. New walls max 24, reject overlap/out-of-bound segments; reset clears walls, boundary changes remove walls outside new outline. User-created walls are session-only (presets store parameters), not freehand polylines. Freeze and grab cannot themselves parent births. No new dependencies.
+
+### G06 — Visual System
+- Outline (legacy default), Solid, Neon, Gradient, Glass (stylized), Trail; stroke width, opacity, glow, grid and independent motion-trail toggle. Alternating, stable ID-derived birth tint, collision parity, speed and generation RGB interpolation. Use distinct primary/secondary colors for visible color behavior. No physics changes or new dependencies. Trail samples bounded to 24 per active body (4800 at hard cap), cleared on world change/disable/dispose, break on large wrap jumps, no paused growth. Presets store settings only, not runtime history. PNG/video use actual drawn Canvas. Fullscreen remains canvas-only.
+
+### G07 — Simulation Modes
+Six built-in scenario presets restart and pause the world; manual controls remain editable. Central attraction is a bounded inward acceleration. Fragmentation requires multiplication enabled, at least two smaller children, generation/cooldown/impact/chance and capacity checks; atomic placement before removing parent, skips crowded/undersized bodies. Not a mass-conserving fracture solver. Real collision and split counters, fixed-step simulated seconds, approximate canvas draw FPS and 120-point history; toggle dashboard, hidden in fullscreen. Manual 120 Hz step supports reduced motion. No new dependency.
+
+### G08 — Final Optimization
+- Cache immutable boundary planes and normalized shape geometry; avoid empty collision rule work, adaptive visual quality reduces glow and trail draw calls for dense scenes/small viewports without altering simulation cap or selected colors. High/low override. Shared canvas measures layout on invalidation/resize/DPR change, retains offscreen/hidden/reduced-motion handling. Immediate gravity cancellation releases grabs. Native fullscreen false-success falls back; fullscreen hides Gravity HUD and dashboard; existing exit icon retained. Grouped collapsible gravity settings and sticky desktop canvas. Stress test mixed shapes at up to 200 bodies and final browser fullscreen/PNG coverage. No new dependencies. Physical device FPS/memory and browser support still require empirical verification; no merge/deploy.
+
+### G08 regression follow-up
+G08 PR run 48599566524: 78 passed, 2 skipped, 4 failed; push run 48599549757: 79 passed, 2 skipped, 3 failed. Unit/build/Vercel passed. Gravity motion timeouts are consistent with the enlarged scenario/telemetry toolbar placing canvas offscreen (offscreen suspension intentional). Explicit Play reveals a mostly offscreen canvas; motion test requires viewport visibility, >2px body displacement, and exact counts before/after reset. WebKit RGB tests intermittently failed after native color input fill; commit and blur inputs, scroll to fullscreen control, use touch tap on WebKit, assert immersive state and actual hidden settings, then recheck RGB. Native picker focus/scroll is a suspected cause, not confirmed. Multiplication fullscreen case now verifies fresh HUD removal and restored count rather than stale text. No new retries, skips or timeout increases. Full CI rerun required.

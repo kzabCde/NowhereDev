@@ -10,7 +10,7 @@ function load(filename){
   const mod={exports:{}};cache.set(filename,mod);
   const {outputText,diagnostics}=ts.transpileModule(fs.readFileSync(filename,"utf8"),{reportDiagnostics:true,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2019}});
   assert.equal(diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
-  new Function("exports","module","require",outputText)(mod.exports,mod,name=>load(path.resolve(path.dirname(filename),name+".ts")));
+  new Function("exports","module","require",outputText)(mod.exports,mod,name=>name.startsWith(".")?load(path.resolve(path.dirname(filename),name+".ts")):require(name));
   return mod.exports;
 }
 const root=path.resolve(__dirname,"../features/playground");
@@ -76,7 +76,7 @@ test("all eight actual renderers consume custom colors and raster buffers change
       const main=mockCanvas(),buffer=mockCanvas();
       globalThis.document={createElement:()=>buffer.canvas};
       const exports=load(root+"/experiments/"+name+"/renderer.ts");
-      const factory=name==="audio"?exports.createAudioRenderer({mode:"demo",read:()=>false}):name==="neural"?exports.createNeuralRenderer(()=>{}):Object.values(exports)[0];
+      const factory=name==="audio"?exports.createAudioRenderer({mode:"demo",read:()=>false}):name==="neural"?exports.createNeuralRenderer(()=>{}):name==="gravity"?exports.gravityRenderer:Object.values(exports)[0];
       const r=factory(main.canvas),schema=schemaFor(name);
       const initial=normalizeValues(schema,{});
       const frame={width:320,height:280,pixelRatio:1,elapsed:0,delta:0,values:initial};
