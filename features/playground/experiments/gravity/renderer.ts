@@ -2,9 +2,10 @@ import { paletteFor, blend } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { multiplicationFromValues, roomCoordinates, type GravitySettings } from "./model";
 import { GravityWorld } from "./physics";
+import { outline, shapeFromValues } from "./shapes";
 export const gravityRenderer:RendererFactory=canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
-  const world=new GravityWorld();world.seed();
+  const world=new GravityWorld();let seeded=false;
   let start:PointerSample|undefined,latest:PointerSample|undefined;
   const pending:{start:PointerSample;end:PointerSample}[]=[];
   return {
@@ -15,7 +16,8 @@ export const gravityRenderer:RendererFactory=canvas=>{
     },
     draw({width,height,pixelRatio,delta,values}){
       const settings:GravitySettings={gravity:Number(values.gravity),restitution:Number(values.restitution),friction:Number(values.friction),drag:Number(values.drag)};
-      const limit=Number(values.limit);world.configure(settings);world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
+      const limit=Number(values.limit);world.configure(settings);world.configureShape(shapeFromValues(values));world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
+      if(!seeded){world.seed();seeded=true;world.trim(limit);}
       for(const event of pending){
         const [x,y]=roomCoordinates(event.start.x,event.start.y,width,height);
         const [ex,ey]=roomCoordinates(event.end.x,event.end.y,width,height);
@@ -36,7 +38,13 @@ export const gravityRenderer:RendererFactory=canvas=>{
       for(const [index,b] of world.bodies.entries()){
         ctx.strokeStyle=colors.custom&&index%2?colors.secondary:ink;
         const x=ox+b.x*side,y=oy+b.y*side,r=b.r*side;
-        ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.stroke();
+        ctx.beginPath();
+        if(b.shape==="circle")ctx.arc(x,y,r,0,Math.PI*2);
+        else{
+          const co=Math.cos(b.angle),si=Math.sin(b.angle);
+          outline(b.shape,r).forEach((p,i)=>{const px=x+p.x*co-p.y*si,py=y+p.x*si+p.y*co;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();
+        }
+        ctx.stroke();
         if(values.vectors){ctx.strokeStyle=colors.secondary;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+b.vx*side*0.08,y+b.vy*side*0.08);ctx.stroke();}
       }
       if(start&&latest){

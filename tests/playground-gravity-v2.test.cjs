@@ -197,3 +197,52 @@ test("G02 200 hard cap and reset clear generation and counters",()=>{
     w.seed();assert.equal(w.count,8);assert.equal(w.spawnedCount,0);assert.ok(w.bodies.every(b=>b.generation===0));
   }finally{w.dispose();}
 });
+
+const {SHAPES,outline,shapeSettings,createShape}=load(root+"/shapes.ts");
+test("G03 all nine shapes have real finite Matter geometry and mass",()=>{
+  for(const shape of SHAPES){
+    const b=createShape(shape,500,500,30,{density:0.001});
+    assert.ok(b.mass>0&&Number.isFinite(b.inertia),shape);
+    if(shape==="star")assert.equal(b.parts.length,11);
+    else if(shape!=="circle")assert.ok(b.vertices.length>=3);
+    assert.ok(outline(shape,30).every(p=>Math.hypot(p.x,p.y)<=30.000001));
+  }
+});
+test("G03 density changes mass, spin rotates, rotation lock prevents rotation",()=>{
+  const w=new GravityWorld();w.configure(free);
+  try{
+    w.configureShape({shape:"square",density:1,spin:6});w.spawn(0.3,0.3,0.04,0,0,60);
+    w.configureShape({shape:"square",density:2,rotation:false,spin:6});w.spawn(0.7,0.7,0.04,0,0,60);
+    const a=w.bodies;assert.ok(Math.abs(a[1].mass/a[0].mass-2)<1e-6);
+    run(w,0.2);
+    assert.ok(Math.abs(w.bodies[0].angle)>0.5);assert.equal(w.bodies[1].angle,0);
+  }finally{w.dispose();}
+});
+test("G03 selected shape affects new bodies, random and legacy defaults remain bounded",()=>{
+  const w=new GravityWorld(()=>0.99);w.configure(free);
+  try{
+    w.spawn(0.2,0.2,0.04,0,0,60);w.configureShape({shape:"random",randomSize:true});
+    w.spawn(0.8,0.8,0.04,0,0,60);
+    assert.equal(w.bodies[0].shape,"circle");assert.equal(w.bodies[1].shape,"diamond");
+    assert.ok(w.bodies[1].r<0.04&&w.bodies[1].r>=0.02);
+    assert.equal(shapeSettings({shape:"invalid",density:99}).shape,"circle");
+    assert.equal(shapeSettings({density:99}).density,4);
+  }finally{w.dispose();}
+});
+test("G03 star compound collision uses parent ID and spawns inherited shape only once per contact",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);w.configureShape({shape:"star",density:2});
+  w.configureMultiplication({...enabled,amount:1,generationLimit:1});
+  try{
+    const parent=w.spawn(0.5,0.8,0.04,0,1,60).id;run(w,0.3);
+    assert.equal(w.spawnedCount,1);
+    const child=w.bodies.find(b=>b.id!==parent);assert.equal(child.shape,"star");assert.equal(child.generation,1);assert.equal(child.density,2);
+    assert.ok(w.drainCollisions().some(e=>e.kind==="wall"&&e.phase==="start"&&[e.a,e.b].includes(parent)));
+  }finally{w.dispose();}
+});
+test("G03 child shape may use selected shape instead of parent",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);w.configureMultiplication({...enabled,generationLimit:1});
+  try{
+    w.spawn(0.5,0.8,0.03,0,1,60);w.configureShape({shape:"triangle",inheritance:"selected"});
+    run(w,0.3);assert.equal(w.bodies[0].shape,"circle");assert.equal(w.bodies[1].shape,"triangle");
+  }finally{w.dispose();}
+});

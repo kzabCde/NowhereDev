@@ -265,3 +265,13 @@ test("gravity multiplication fills user cap from real bounces and preserves coun
   await expect(shell.getByRole("checkbox",{name:"Multiply on collision"})).not.toBeChecked();
   await expect(canvas).toHaveAttribute("data-population","8/60 BODIES");
 });
+
+test("G03 shape controls spawn non-circle geometry without changing existing bodies",async({page})=>{
+  const {shell,canvas}=await open(page,"gravity");
+  await shell.getByLabel("Object shape",{exact:true}).selectOption("star");
+  await canvas.evaluate(el=>{const c=el.getContext("2d"),close=c.closePath.bind(c);c.closePath=()=>{el.dataset.polygon="true";return close();};});
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-polygon","true");
+  await shell.getByLabel("Child shape",{exact:true}).selectOption("random");
+  await expect(shell.getByLabel("Child shape",{exact:true})).toHaveValue("random");
+});
