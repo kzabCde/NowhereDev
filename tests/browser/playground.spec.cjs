@@ -333,3 +333,20 @@ test("G07 scenario presets reset world, telemetry updates and remains hidden in 
   await expect(shell.getByRole("slider",{name:"Gravity",exact:true})).toHaveValue("0");
   await expect(shell.getByRole("checkbox",{name:"Multiply on collision",exact:true})).not.toBeChecked();
 });
+
+test("G08 gravity grouped controls, clean immersive canvas and PNG export",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"gravity");
+  await shell.getByLabel("Render quality",{exact:true}).selectOption("low");
+  await shell.getByLabel("Visual style",{exact:true}).selectOption("neon");
+  await shell.getByRole("checkbox",{name:"Motion trails",exact:true}).check();
+  await canvas.evaluate(el=>{const c=el.getContext("2d"),fill=c.fillText.bind(c),clear=c.fillRect.bind(c);c.fillRect=(...a)=>{el.dataset.hud="hidden";return clear(...a);};c.fillText=(...a)=>{el.dataset.hud="visible";return fill(...a);};});
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(shell.getByRole("button")).toHaveCount(1);
+  await expect(canvas).toHaveAttribute("data-hud","hidden");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(shell.getByLabel("Render quality",{exact:true})).toHaveValue("low");
+  await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
+  await expect(shell.getByRole("link",{name:"Download export"})).toBeVisible();
+  await noOverflow(page);
+});

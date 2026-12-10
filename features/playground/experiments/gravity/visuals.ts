@@ -1,7 +1,7 @@
 import { alpha, blend, type Palette } from "../../core/colors";
 import type { Values } from "../../core/parameters";
 import type { BodySnapshot, CollisionEvent } from "./physics";
-import { outline, type Point } from "./shapes";
+import { outline, SHAPES, type Shape, type Point } from "./shapes";
 
 export type VisualStyle="outline"|"solid"|"neon"|"gradient"|"glass"|"trail";
 export type ColorBehavior="alternating"|"birth"|"impact"|"speed"|"generation";
@@ -52,12 +52,18 @@ export class VisualHistory{
   clearTrails(){this.trails.clear();}
   clear(){this.trails.clear();this.hits.clear();}
 }
+const unitOutlines=new Map<Shape,Point[]>(SHAPES.map(shape=>[shape,outline(shape,1)]));
+export function renderBudget(v:VisualSettings,count:number,quality:unknown,width:number){
+  const reduced=quality==="low"||quality!=="high"&&(count>=100||width<480&&count>=50);
+  const dense=count>=150;
+  return {visual:reduced?{...v,glow:Math.min(v.glow,dense?0:3)}:v,trailStride:reduced?(dense?4:2):1};
+}
 export function traceBody(ctx:CanvasRenderingContext2D,b:BodySnapshot,x:number,y:number,r:number){
   ctx.beginPath();
   if(b.shape==="circle")ctx.arc(x,y,r,0,Math.PI*2);
   else{
     const co=Math.cos(b.angle),si=Math.sin(b.angle);
-    outline(b.shape,r).forEach((p,i)=>{const px=x+p.x*co-p.y*si,py=y+p.x*si+p.y*co;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();
+    (unitOutlines.get(b.shape)??[]).forEach((p,i)=>{const px=x+(p.x*co-p.y*si)*r,py=y+(p.x*si+p.y*co)*r;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();
   }
 }
 export function paintBody(ctx:CanvasRenderingContext2D,b:BodySnapshot,x:number,y:number,r:number,ink:string,colors:Palette,v:VisualSettings){

@@ -412,3 +412,33 @@ test("G07 real telemetry uses simulated time and bounded history, reset clears c
     assert.equal(h.update(0,0,w.bodies,w.stats,60).history.length,1);
   }finally{w.dispose();}
 });
+
+const {renderBudget}=load(root+"/visuals.ts");
+test("G08 adaptive render budget bounds costly glow and trail draw calls without changing selected style",()=>{
+  const v=visualSettings({visualStyle:"neon",glowStrength:16,trailLength:24});
+  assert.equal(renderBudget(v,200,"auto",320).visual.glow,0);
+  assert.equal(renderBudget(v,200,"auto",320).trailStride,4);
+  assert.equal(renderBudget(v,200,"high",320).visual.glow,16);
+  assert.equal(renderBudget(v,50,"auto",320).visual.style,"neon");
+  assert.equal(v.glow,16);
+});
+test("G08 mixed compound bodies remain bounded during dense multi-mode simulation",()=>{
+  const w=new GravityWorld(()=>0.37);w.configure(free);w.configureWorld({boundary:"hexagon",obstacles:"pegs"});w.configureMultiplication({...enabled,limit:200,trigger:"both",amount:5});w.configureMode(1,true);
+  try{
+    for(let i=0;i<200;i++){w.configureShape({shape:SHAPES[i%SHAPES.length]});w.spawn(0.22+(i%14)*0.04,0.22+Math.floor(i/14)*0.04,0.015,0.05,0.03,200);}
+    assert.ok(w.count>100&&w.count<=200);
+    for(let i=0;i<45;i++)w.advance(1/60,DEFAULT_GRAVITY);
+    assert.ok(w.count<=200&&w.bodies.every(b=>[b.x,b.y,b.angle,b.vx,b.vy].every(Number.isFinite)));
+    assert.ok(w.drainCollisions().length<=512);
+    w.seed();assert.equal(w.count,8);assert.equal(w.stats.collisions,0);
+  }finally{w.dispose();}
+});
+test("G08 cancelled interaction releases grabbed body and no queued spawn is replayed",()=>{
+  const {gravityRenderer}=load(root+"/renderer.ts"),calls=[];
+  const ctx=new Proxy({}, {set(t,k,v){t[k]=v;return true;},get(t,k){if(k in t)return t[k];return (...args)=>{if(k==="fillText")calls.push(String(args[0]));};}});
+  const r=gravityRenderer({getContext:()=>ctx});
+  const frame={width:320,height:320,pixelRatio:1,elapsed:0,delta:0,values:normalizeValues(gravitySchema,{})};
+  try{r.draw(frame);r.pointer({x:0.5,y:0.5,dx:0,dy:0,active:true});r.cancelInteraction();r.draw(frame);assert.equal(calls.at(-1),"8/60 BODIES");
+    calls.length=0;r.draw({...frame,immersive:true});assert.equal(calls.length,0);
+  }finally{r.dispose();}
+});

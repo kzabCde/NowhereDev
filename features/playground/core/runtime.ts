@@ -2,7 +2,7 @@ import type { Values } from "./parameters";
 
 export type Frame = {
   width: number; height: number; pixelRatio: number;
-  elapsed: number; delta: number; values: Values; manualStep?: boolean;
+  elapsed: number; delta: number; values: Values; manualStep?: boolean; immersive?: boolean;
 };
 export type PointerSample = { x: number; y: number; dx: number; dy: number; active: boolean; cancelled?: boolean };
 export function pointerSample(x: number, y: number, previous?: PointerSample): PointerSample {
@@ -12,6 +12,7 @@ export function pointerSample(x: number, y: number, previous?: PointerSample): P
 }
 export type Renderer = {
   pointer?: (sample: PointerSample) => void;
+  cancelInteraction?: () => void;
   resize?: (width: number, height: number, pixelRatio: number) => void;
   draw: (frame: Frame) => void;
   dispose: () => void;

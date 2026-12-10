@@ -26,8 +26,11 @@ export function boundaryPoints(world:WorldSettings):Point[]{
   const n=world.boundary==="circle"?40:world.boundary==="triangle"?3:6,r=world.boundary==="circle"?0.49:0.48;
   return Array.from({length:n},(_,i)=>{const t=a-Math.PI/2+i*Math.PI*2/n;return {x:0.5+r*Math.cos(t),y:0.5+r*Math.sin(t)};});
 }
+const planeCache=new WeakMap<readonly Point[],{a:Point;nx:number;ny:number}[]>();
 function halfPlanes(points:readonly Point[]){
-  return points.map((a,i)=>{const b=points[(i+1)%points.length],dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy);return {a,nx:-dy/l,ny:dx/l};});
+  const cached=planeCache.get(points);if(cached)return cached;
+  const planes=points.map((a,i)=>{const b=points[(i+1)%points.length],dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy);return {a,nx:-dy/l,ny:dx/l};});
+  planeCache.set(points,planes);return planes;
 }
 export function insideBoundary(p:Point,r:number,points:readonly Point[]){
   if(!points.length)return p.x>=r-1e-8&&p.x<=1-r+1e-8&&p.y>=r-1e-8&&p.y<=1-r+1e-8;

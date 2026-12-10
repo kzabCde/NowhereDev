@@ -33,6 +33,8 @@ export const gravitySchema:readonly Parameter[]=[
   {id:"generationLimit",kind:"range",label:{en:"Generation limit",th:"รุ่นสูงสุด"},min:0,max:12,step:1,initial:5},
   {id:"childScale",kind:"range",label:{en:"Child radius scale",th:"สัดส่วนขนาดวัตถุใหม่"},min:0.5,max:1,step:0.05,initial:0.8},
   {id:"childSpeed",kind:"range",label:{en:"Child launch speed",th:"ความเร็ววัตถุใหม่"},min:0,max:2,step:0.1,initial:0.8},
+  {id:"renderQuality",kind:"select",label:{en:"Render quality",th:"คุณภาพการแสดงผล"},initial:"auto",options:[option("auto","Auto (adaptive)","อัตโนมัติ"),option("high","High","สูง"),option("low","Low","ต่ำ")]},
+  {id:"showHud",kind:"toggle",label:{en:"Canvas counters",th:"ตัวนับบนภาพ"},initial:true},
   {id:"visualStyle",kind:"select",label:{en:"Visual style",th:"สไตล์ภาพ"},initial:"outline",options:[option("outline","Outline","เส้นขอบ"),option("solid","Solid","ทึบ"),option("neon","Neon","นีออน"),option("gradient","Gradient","ไล่สี"),option("glass","Glass","แก้ว"),option("trail","Trail","รอยเคลื่อนที่")]},
   {id:"colorBehavior",kind:"select",label:{en:"Color behavior",th:"พฤติกรรมสี"},initial:"alternating",options:[option("alternating","Alternating","สลับสี"),option("birth","Random at birth","สุ่มเมื่อเกิด"),option("impact","Change on collision","เปลี่ยนเมื่อชน"),option("speed","By speed","ตามความเร็ว"),option("generation","By generation","ตามรุ่น")]},
   {id:"strokeWidth",kind:"range",label:{en:"Stroke width",th:"ความหนาเส้น"},min:0.5,max:4,step:0.1,initial:1.4},

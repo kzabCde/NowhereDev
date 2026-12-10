@@ -54,6 +54,8 @@ export class GravityWorld {
     for(const pair of pairs){
       const partA=pair.bodyA,partB=pair.bodyB,a=partA.parent??partA,b=partB.parent??partB;
       if(a===b||a.isStatic&&b.isStatic)continue;
+      // Ignore delayed end events from removed bodies and rebuilt statics.
+      if(phase==="start"&&(!a.isStatic&&!this.ancestry.has(a.id)||!b.isStatic&&!this.ancestry.has(b.id)))continue;
       const key=Math.min(a.id,b.id)+":"+Math.max(a.id,b.id),partKey=Math.min(partA.id,partB.id)+":"+Math.max(partA.id,partB.id);
       let active=this.contacts.get(key);
       if(phase==="start"){
@@ -149,7 +151,7 @@ export class GravityWorld {
   get count(){return this.dynamic.length;}
   get spawnedCount(){return this.autoSpawned;}
   get stats(){return {elapsed:this.simulated,collisions:this.collisionCount,spawned:this.autoSpawned,fragments:this.fragmentCount,walls:this.customWallCount};}
-  configureMode(attraction:number,fragmentation:boolean){this.attraction=bound(attraction,0,3);this.fragmentation=fragmentation===true;}
+  configureMode(attraction:number,fragmentation:boolean){if(this.disposed)return;this.attraction=bound(attraction,0,3);this.fragmentation=fragmentation===true;}
   configureMultiplication(raw:Partial<MultiplicationSettings>){
     if(this.disposed)return;
     const next=multiplicationSettings(raw);
@@ -251,7 +253,7 @@ export class GravityWorld {
     }
   }
   private hit(p:Point):Body|undefined{
-    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return undefined;
+    if(this.disposed||!Number.isFinite(p.x)||!Number.isFinite(p.y))return undefined;
     const hits=Query.point(this.dynamic,{x:p.x*SIZE,y:p.y*SIZE});return hits[hits.length-1];
   }
   private restoreDynamic(b:Body){
@@ -286,14 +288,15 @@ export class GravityWorld {
   }
   applyToolImpulse(p:Point,mode:"attract"|"repel"|"wind",radius:number,strength:number,delta:number,vector:Point={x:1,y:0}){
     const r=bound(radius,0.05,0.5,0.2),dt=bound(delta,0,0.05),s=bound(strength,0.2,3,1);
-    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
-    const length=Math.hypot(vector.x,vector.y)||1;
+    if(this.disposed||!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+    const vx=Number.isFinite(vector.x)?vector.x:1,vy=Number.isFinite(vector.y)?vector.y:0;
+    const length=Math.hypot(vx,vy)||1;
     for(const b of this.dynamic){
       if(b.isStatic)continue;
       const dx=p.x-b.position.x/SIZE,dy=p.y-b.position.y/SIZE,d=Math.hypot(dx,dy);
       if(d>=r||d<1e-8&&mode!=="wind")continue;
       const scale=s*dt*8*(1-d/r),sign=mode==="repel"?-1:1;
-      const ax=mode==="wind"?vector.x/length:sign*dx/d,ay=mode==="wind"?vector.y/length:sign*dy/d;
+      const ax=mode==="wind"?vx/length:sign*dx/d,ay=mode==="wind"?vy/length:sign*dy/d;
       const v=Body.getVelocity(b);
       Body.setVelocity(b,{x:bound(v.x/VELOCITY_SCALE+ax*scale,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE,y:bound(v.y/VELOCITY_SCALE+ay*scale,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE});
     }
@@ -304,6 +307,7 @@ export class GravityWorld {
     for(const key of this.contacts.keys())if(key.split(":").includes(String(b.id)))this.contacts.delete(key);
   }
   eraseAt(p:Point){
+    if(this.disposed||!Number.isFinite(p.x)||!Number.isFinite(p.y))return false;
     const b=this.hit(p);
     if(b){
       if(this.held===b)this.releaseGrab();
@@ -325,7 +329,7 @@ export class GravityWorld {
   }
   private multiplyContacts(){
     const rule=this.multiplication;
-    if(!rule.enabled||rule.chance<=0||rule.generationLimit===0||this.dynamic.length>=rule.limit)return;
+    if(!this.stepStarts.length||!rule.enabled||rule.chance<=0||rule.generationLimit===0||this.dynamic.length>=rule.limit)return;
     let attempts=0,eligible=0;
     const seen=new Set<string>();
     const bodies=new Map(this.dynamic.map(b=>[b.id,b]));
