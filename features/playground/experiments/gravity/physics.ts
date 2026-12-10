@@ -1,4 +1,4 @@
-import { Bodies, Body, Composite, Engine, Events } from "matter-js";
+import { Bodies, Body, Composite, Engine, Events, Query } from "matter-js";
 import { boundaryPoints, gravityVector, insideBoundary, obstacleSpecs, projectInside, wrapPoint, worldSettings, DEFAULT_WORLD, type WorldSettings } from "./world";
 import { createShape, chooseShape, shapeSettings, DEFAULT_SHAPE, type Shape, type ShapeSettings, type Point } from "./shapes";
 import { DEFAULT_GRAVITY, DEFAULT_MULTIPLICATION, multiplicationSettings, FIXED_STEP, MAX_BODIES, type GravitySettings, type MultiplicationSettings } from "./model";
@@ -7,10 +7,11 @@ import { DEFAULT_GRAVITY, DEFAULT_MULTIPLICATION, multiplicationSettings, FIXED_
 // Matter velocity is expressed in units per base frame (1/60 s).
 const SIZE=1000, VELOCITY_SCALE=SIZE/60, MAX_SPEED=4, WALL=160;
 const MAX_EVENTS=512;
+export const MAX_USER_WALLS=24;
 // Bound automatic work per fixed step even during a dense collision burst.
 const MAX_CHILD_ATTEMPTS_PER_STEP=10, MAX_RULE_EVENTS_PER_STEP=12;
 const bound=(v:number,lo:number,hi:number,fallback=0)=>Math.max(lo,Math.min(hi,Number.isFinite(v)?v:fallback));
-export type BodySnapshot={id:number;x:number;y:number;vx:number;vy:number;r:number;angle:number;angularVelocity:number;generation:number;shape:Shape;mass:number;density:number};
+export type BodySnapshot={id:number;x:number;y:number;vx:number;vy:number;r:number;angle:number;angularVelocity:number;generation:number;shape:Shape;mass:number;density:number;frozen:boolean};
 export type CollisionEvent={phase:"start"|"end";kind:"wall"|"body";a:number;b:number;impact:number;normal:{x:number;y:number};time:number};
 export type SpawnResult={id:number}|null;
 
@@ -18,6 +19,9 @@ export class GravityWorld {
   private readonly engine=Engine.create({enableSleeping:false,positionIterations:8,velocityIterations:6,constraintIterations:2});
   private walls:Body[]=[];
   private obstacles:Body[]=[];
+  private userWalls:Body[]=[];
+  private held:Body|null=null;
+  private frozen=new Set<number>();
   private worldConfig={...DEFAULT_WORLD};
   private boundary:Point[]=boundaryPoints(DEFAULT_WORLD);
   private suppressBirthSteps=0;
@@ -25,7 +29,7 @@ export class GravityWorld {
   private settings:GravitySettings={...DEFAULT_GRAVITY};
   private readonly events:CollisionEvent[]=[];
   private readonly stepStarts:CollisionEvent[]=[];
-  private readonly ancestry=new Map<number,{generation:number;readyAt:number;shape:Shape;radius:number;density:number;rotation:boolean}>();
+  private readonly ancestry=new Map<number,{generation:number;readyAt:number;shape:Shape;radius:number;density:number;rotation:boolean;mass:number}>();
   private shapeConfig={...DEFAULT_SHAPE};
   private readonly contacts=new Map<string,Set<string>>();
   private multiplication={...DEFAULT_MULTIPLICATION};
@@ -58,7 +62,7 @@ export class GravityWorld {
       const va=Body.getVelocity(a),vb=Body.getVelocity(b);
       const impact=Math.abs((va.x-vb.x)*normal.x+(va.y-vb.y)*normal.y)/VELOCITY_SCALE;
       if(this.events.length===MAX_EVENTS)this.events.shift();
-      const contact:CollisionEvent={phase,kind:a.isStatic||b.isStatic?"wall":"body",a:a.id,b:b.id,impact,normal:{x:normal.x,y:normal.y},time:time/1000};
+      const contact:CollisionEvent={phase,kind:!this.ancestry.has(a.id)||!this.ancestry.has(b.id)?"wall":"body",a:a.id,b:b.id,impact,normal:{x:normal.x,y:normal.y},time:time/1000};
       this.events.push(contact);
       if(phase==="start"&&this.suppressBirthSteps===0&&this.multiplication.enabled&&this.stepStarts.length<MAX_EVENTS)this.stepStarts.push(contact);
     }
@@ -67,11 +71,11 @@ export class GravityWorld {
   get bodies():BodySnapshot[]{
     return this.dynamic.map(b=>{
       const v=Body.getVelocity(b),meta=this.ancestry.get(b.id)!;
-      return {id:b.id,x:b.position.x/SIZE,y:b.position.y/SIZE,vx:v.x/VELOCITY_SCALE,vy:v.y/VELOCITY_SCALE,r:meta.radius,angle:b.angle,angularVelocity:Body.getAngularVelocity(b)*60,generation:meta.generation,shape:meta.shape,mass:b.mass,density:meta.density};
+      return {id:b.id,x:b.position.x/SIZE,y:b.position.y/SIZE,vx:v.x/VELOCITY_SCALE,vy:v.y/VELOCITY_SCALE,r:meta.radius,angle:b.angle,angularVelocity:Body.getAngularVelocity(b)*60,generation:meta.generation,shape:meta.shape,mass:meta.mass,density:meta.density,frozen:this.frozen.has(b.id)};
     });
   }
   get boundaryOutline():readonly Point[]{return this.boundary;}
-  get obstacleOutlines():Point[][]{return this.obstacles.map(b=>b.vertices.map(v=>({x:v.x/SIZE,y:v.y/SIZE})));}
+  get obstacleOutlines():Point[][]{return [...this.obstacles,...this.userWalls].map(b=>b.vertices.map(v=>({x:v.x/SIZE,y:v.y/SIZE})));}
   configureWorld(raw:Partial<WorldSettings>){
     if(this.disposed)return;
     const next=worldSettings(raw),old=this.worldConfig;
@@ -79,7 +83,9 @@ export class GravityWorld {
     if(!rebuild&&next.direction===old.direction&&next.wind===old.wind){this.worldConfig=next;return;}
     this.worldConfig=next;
     if(rebuild){
+      this.releaseGrab();
       this.boundary=boundaryPoints(next);this.rebuildStatics();
+      for(const b of [...this.userWalls])if(!b.vertices.every(v=>insideBoundary({x:v.x/SIZE,y:v.y/SIZE},0,this.boundary)))this.removeWall(b);
       // Reposition only bodies that no longer fit. Retain IDs, velocity and ancestry.
       for(const b of this.dynamic){
         const r=this.radiusOf(b),p={x:b.position.x/SIZE,y:b.position.y/SIZE};
@@ -118,7 +124,7 @@ export class GravityWorld {
   }
   private clearOfObstacles(p:Point,r:number){
     // Conservative circle vs obstacle AABB; avoids initial penetration even for rotated shapes.
-    return this.obstacles.every(b=>{
+    return [...this.obstacles,...this.userWalls].every(b=>{
       const x=bound(p.x,b.bounds.min.x/SIZE,b.bounds.max.x/SIZE),y=bound(p.y,b.bounds.min.y/SIZE,b.bounds.max.y/SIZE);
       return Math.hypot(p.x-x,p.y-y)>=r+0.002;
     });
@@ -145,7 +151,7 @@ export class GravityWorld {
   }
   private applySettings(settings:GravitySettings){
     const g=gravityVector(settings.gravity,this.worldConfig);this.engine.gravity.x=g.x;this.engine.gravity.y=g.y;this.engine.gravity.scale=SIZE/1_000_000;
-    for(const b of [...this.walls,...this.obstacles,...this.dynamic]){
+    for(const b of [...this.walls,...this.obstacles,...this.userWalls,...this.dynamic]){
       b.restitution=settings.restitution;
       b.friction=settings.friction;
       b.frictionStatic=0;
@@ -160,7 +166,7 @@ export class GravityWorld {
   }
   private removeOldest(count:number){
     const removed=this.dynamic.splice(0,count);
-    for(const b of removed){this.ancestry.delete(b.id);for(const key of this.contacts.keys())if(key.split(":").includes(String(b.id)))this.contacts.delete(key);}
+    for(const b of removed){if(this.held===b)this.releaseGrab();this.frozen.delete(b.id);this.ancestry.delete(b.id);for(const key of this.contacts.keys())if(key.split(":").includes(String(b.id)))this.contacts.delete(key);}
     if(removed.length)Composite.remove(this.engine.world,removed);
   }
   trim(limit:number){
@@ -187,11 +193,11 @@ export class GravityWorld {
     if(!rotation)Body.setInertia(b,Infinity);
     Body.setAngularVelocity(b,rotation?spin/60:0);
     Body.setVelocity(b,{x:bound(vx,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE,y:bound(vy,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE});
-    this.dynamic.push(b);this.ancestry.set(b.id,{generation,readyAt,shape,radius,density,rotation});Composite.add(this.engine.world,b);return {id:b.id};
+    this.dynamic.push(b);this.ancestry.set(b.id,{generation,readyAt,shape,radius,density,rotation,mass:b.mass});Composite.add(this.engine.world,b);return {id:b.id};
   }
   seed(){
     if(this.disposed)return;
-    this.removeOldest(this.dynamic.length);Engine.clear(this.engine);
+    this.releaseGrab();this.removeOldest(this.dynamic.length);for(const b of [...this.userWalls])this.removeWall(b);this.frozen.clear();Engine.clear(this.engine);
     this.accumulator=0;this.events.length=0;this.stepStarts.length=0;this.autoSpawned=0;this.ancestry.clear();this.contacts.clear();this.suppressBirthSteps=0;
     for(let i=0;i<8;i++)this.spawn(0.22+(i%4)*0.18,0.2+Math.floor(i/4)*0.16,0.026+(i%3)*0.006,(i%2?1:-1)*0.12,0,MAX_BODIES);
   }
@@ -206,6 +212,7 @@ export class GravityWorld {
       Engine.update(this.engine,FIXED_STEP*1000);
       this.accumulator=Math.max(0,this.accumulator-FIXED_STEP);steps++;
       for(const b of this.dynamic){
+        if(b.isStatic)continue;
         const v=Body.getVelocity(b),max=MAX_SPEED*VELOCITY_SCALE;
         const angular=Body.getAngularVelocity(b);if(!Number.isFinite(angular)||Math.abs(angular)>0.5)Body.setAngularVelocity(b,bound(angular,-0.5,0.5));
         if(!Number.isFinite(b.position.x)||!Number.isFinite(b.position.y)||!Number.isFinite(v.x)||!Number.isFinite(v.y)){
@@ -226,6 +233,79 @@ export class GravityWorld {
       if(this.suppressBirthSteps>0)this.suppressBirthSteps--;
     }
   }
+  private hit(p:Point):Body|undefined{
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return undefined;
+    const hits=Query.point(this.dynamic,{x:p.x*SIZE,y:p.y*SIZE});return hits[hits.length-1];
+  }
+  private restoreDynamic(b:Body){
+    Body.setStatic(b,false);
+    const meta=this.ancestry.get(b.id);
+    if(meta&&!meta.rotation)Body.setInertia(b,Infinity);
+    Body.setVelocity(b,{x:0,y:0});Body.setAngularVelocity(b,0);
+    this.applySettings(this.settings);
+  }
+  beginGrab(p:Point){
+    this.releaseGrab();const b=this.hit(p);
+    if(!b||this.frozen.has(b.id))return false;
+    this.held=b;Body.setVelocity(b,{x:0,y:0});Body.setAngularVelocity(b,0);Body.setStatic(b,true);return true;
+  }
+  moveGrab(p:Point){
+    if(!this.held)return;
+    const q=this.spawnPosition(p,this.radiusOf(this.held));
+    if(q){Body.setPosition(this.held,{x:q.x*SIZE,y:q.y*SIZE});Body.setVelocity(this.held,{x:0,y:0});}
+  }
+  releaseGrab(){
+    const b=this.held;this.held=null;if(b)this.restoreDynamic(b);
+  }
+  launchAt(p:Point,velocity:Point,strength:number){
+    const b=this.hit(p);if(!b||b.isStatic)return false;
+    Body.setVelocity(b,{x:bound(velocity.x*strength,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE,y:bound(velocity.y*strength,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE});return true;
+  }
+  toggleFreeze(p:Point){
+    const b=this.hit(p);if(!b||b===this.held)return false;
+    if(this.frozen.delete(b.id))this.restoreDynamic(b);
+    else{Body.setVelocity(b,{x:0,y:0});Body.setAngularVelocity(b,0);Body.setStatic(b,true);this.frozen.add(b.id);}
+    return true;
+  }
+  applyToolImpulse(p:Point,mode:"attract"|"repel"|"wind",radius:number,strength:number,delta:number,vector:Point={x:1,y:0}){
+    const r=bound(radius,0.05,0.5,0.2),dt=bound(delta,0,0.05),s=bound(strength,0.2,3,1);
+    if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return;
+    const length=Math.hypot(vector.x,vector.y)||1;
+    for(const b of this.dynamic){
+      if(b.isStatic)continue;
+      const dx=p.x-b.position.x/SIZE,dy=p.y-b.position.y/SIZE,d=Math.hypot(dx,dy);
+      if(d>=r||d<1e-8&&mode!=="wind")continue;
+      const scale=s*dt*8*(1-d/r),sign=mode==="repel"?-1:1;
+      const ax=mode==="wind"?vector.x/length:sign*dx/d,ay=mode==="wind"?vector.y/length:sign*dy/d;
+      const v=Body.getVelocity(b);
+      Body.setVelocity(b,{x:bound(v.x/VELOCITY_SCALE+ax*scale,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE,y:bound(v.y/VELOCITY_SCALE+ay*scale,-MAX_SPEED,MAX_SPEED)*VELOCITY_SCALE});
+    }
+  }
+  private removeWall(b:Body){
+    const i=this.userWalls.indexOf(b);if(i<0)return;
+    this.userWalls.splice(i,1);Composite.remove(this.engine.world,b);
+    for(const key of this.contacts.keys())if(key.split(":").includes(String(b.id)))this.contacts.delete(key);
+  }
+  eraseAt(p:Point){
+    const b=this.hit(p);
+    if(b){
+      if(this.held===b)this.releaseGrab();
+      this.dynamic.splice(this.dynamic.indexOf(b),1);this.frozen.delete(b.id);this.ancestry.delete(b.id);Composite.remove(this.engine.world,b);
+      for(const key of this.contacts.keys())if(key.split(":").includes(String(b.id)))this.contacts.delete(key);
+      return true;
+    }
+    const hits=Query.point(this.userWalls,{x:p.x*SIZE,y:p.y*SIZE}),wall=hits[hits.length-1];
+    if(wall){this.removeWall(wall);return true;}return false;
+  }
+  get customWallCount(){return this.userWalls.length;}
+  addWall(a:Point,b:Point,thickness:number){
+    if(this.disposed||this.userWalls.length>=MAX_USER_WALLS||![a.x,a.y,b.x,b.y].every(Number.isFinite))return false;
+    const length=Math.hypot(b.x-a.x,b.y-a.y),t=bound(thickness,0.01,0.05,0.02);
+    if(length<0.035||length>1.5||!insideBoundary(a,t/2,this.boundary)||!insideBoundary(b,t/2,this.boundary))return false;
+    const body=Bodies.rectangle((a.x+b.x)*SIZE/2,(a.y+b.y)*SIZE/2,length*SIZE,t*SIZE,{isStatic:true,label:"wall:user",angle:Math.atan2(b.y-a.y,b.x-a.x),restitution:this.settings.restitution,friction:this.settings.friction,frictionStatic:0});
+    if(Query.collides(body,[...this.dynamic,...this.obstacles,...this.userWalls,...this.walls]).length)return false;
+    this.userWalls.push(body);Composite.add(this.engine.world,body);return true;
+  }
   private multiplyContacts(){
     const rule=this.multiplication;
     if(!rule.enabled||rule.chance<=0||rule.generationLimit===0||this.dynamic.length>=rule.limit)return;
@@ -241,7 +321,7 @@ export class GravityWorld {
       const participants=[bodies.get(event.a),bodies.get(event.b)].filter((b):b is Body=>!!b);
       // One chance and one batch per contact pair, not one batch per participant.
       // Both participants share the cooldown; choose an eligible lower-generation parent.
-      if(!participants.length||participants.some(b=>(this.ancestry.get(b.id)?.readyAt??0)>event.time+1e-9))continue;
+      if(!participants.length||participants.some(b=>b.isStatic||(this.ancestry.get(b.id)?.readyAt??0)>event.time+1e-9))continue;
       const parent=participants.filter(b=>(this.ancestry.get(b.id)?.generation??0)<rule.generationLimit)
         .sort((a,b)=>(this.ancestry.get(a.id)?.generation??0)-(this.ancestry.get(b.id)?.generation??0)||a.id-b.id)[0];
       if(!parent)continue;
@@ -279,6 +359,6 @@ export class GravityWorld {
     if(this.disposed)return;
     this.disposed=true;Events.off(this.engine,"collisionStart");Events.off(this.engine,"collisionEnd");
     Composite.clear(this.engine.world,false,true);Engine.clear(this.engine);
-    this.dynamic.length=0;this.events.length=0;this.stepStarts.length=0;this.ancestry.clear();this.contacts.clear();this.walls=[];this.obstacles=[];this.autoSpawned=0;this.accumulator=0;
+    this.dynamic.length=0;this.events.length=0;this.stepStarts.length=0;this.ancestry.clear();this.contacts.clear();this.walls=[];this.obstacles=[];this.userWalls=[];this.held=null;this.frozen.clear();this.autoSpawned=0;this.accumulator=0;
   }
 }

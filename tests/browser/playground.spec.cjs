@@ -288,3 +288,16 @@ test("G04 world controls change boundary and obstacle geometry without replacing
   await expect(shell.getByLabel("World boundary",{exact:true})).toHaveValue("wrap");
   await expect(canvas).toHaveAttribute("data-world-count","8/60 BODIES");
 });
+
+test("G05 tool selector erases and spawns bodies while preserving canvas",async({page})=>{
+  const {shell,canvas}=await open(page,"gravity");
+  await canvas.evaluate(el=>{const c=el.getContext("2d"),fill=c.fillText.bind(c);c.fillText=(text,...args)=>{if(String(text).endsWith(" BODIES"))el.dataset.toolCount=String(text);return fill(text,...args);};});
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-tool-count","9/60 BODIES");
+  await shell.getByLabel("Interaction tool",{exact:true}).selectOption("erase");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-tool-count","8/60 BODIES");
+  await shell.getByLabel("Interaction tool",{exact:true}).selectOption("spawn");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-tool-count","9/60 BODIES");
+});

@@ -297,3 +297,47 @@ test("G04 changing world retains body identity and generation, removes old obsta
     assert.equal(w.count,before.length);
   }finally{w.dispose();}
 });
+
+test("G05 grab moves actual body while paused, release restores dynamics",()=>{
+  const w=new GravityWorld();w.configure(free);
+  try{w.configureShape({shape:"square"});const id=w.spawn(0.3,0.3,0.04,0,0,60).id;
+    assert.equal(w.beginGrab({x:0.3,y:0.3}),true);w.moveGrab({x:0.6,y:0.6});
+    assert.ok(Math.abs(w.bodies[0].x-0.6)<1e-8);w.releaseGrab();
+    assert.equal(w.launchAt({x:0.6,y:0.6},{x:1,y:0},1),true);run(w,0.1);
+    assert.ok(w.bodies[0].x>0.65);assert.equal(w.bodies[0].id,id);
+  }finally{w.dispose();}
+});
+test("G05 freeze holds position, unfreeze resumes and erase removes body",()=>{
+  const w=new GravityWorld();w.configure(free);
+  try{w.spawn(0.5,0.5,0.03,0,0,60);assert.ok(w.toggleFreeze({x:0.5,y:0.5}));
+    run(w,0.2,DEFAULT_GRAVITY);assert.equal(w.bodies[0].y,0.5);assert.equal(w.bodies[0].frozen,true);assert.ok(Number.isFinite(w.bodies[0].mass));
+    assert.ok(w.toggleFreeze({x:0.5,y:0.5}));run(w,0.2,DEFAULT_GRAVITY);assert.ok(w.bodies[0].y>0.5);
+    assert.ok(w.eraseAt(w.bodies[0]));assert.equal(w.count,0);
+  }finally{w.dispose();}
+});
+test("G05 attract, repel and wind affect velocity only within radius",()=>{
+  const w=new GravityWorld();w.configure(free);
+  try{w.spawn(0.4,0.5,0.02,0,0,60);w.spawn(0.9,0.9,0.02,0,0,60);
+    w.applyToolImpulse({x:0.5,y:0.5},"attract",0.2,1,0.05);assert.ok(w.bodies[0].vx>0);
+    w.applyToolImpulse({x:0.5,y:0.5},"repel",0.2,3,0.05);assert.ok(w.bodies[0].vx<0);
+    w.applyToolImpulse({x:0.5,y:0.5},"wind",0.2,1,0.05,{x:0,y:1});assert.ok(w.bodies[0].vy>0);assert.equal(w.bodies[1].vx,0);
+  }finally{w.dispose();}
+});
+test("G05 user wall collides, multiplies, erases and reset clears it",()=>{
+  const w=new GravityWorld(()=>0);w.configure(free);
+  try{assert.ok(w.addWall({x:0.5,y:0.2},{x:0.5,y:0.8},0.02));assert.equal(w.customWallCount,1);
+    w.configureMultiplication({...enabled});const id=w.spawn(0.2,0.5,0.025,1,0,60).id;run(w,0.4);
+    assert.ok(w.drainCollisions().some(e=>e.kind==="wall"&&e.phase==="start"&&[e.a,e.b].includes(id)));
+    assert.ok(w.spawnedCount>0);assert.ok(w.eraseAt({x:0.5,y:0.25}));assert.equal(w.customWallCount,0);
+    assert.ok(w.addWall({x:0.8,y:0.2},{x:0.8,y:0.8},0.02));w.seed();assert.equal(w.customWallCount,0);
+  }finally{w.dispose();}
+});
+test("G05 wall cap, invalid placements, world changes and disposal are bounded",()=>{
+  const w=new GravityWorld();
+  try{assert.equal(w.addWall({x:0,y:0},{x:0.01,y:0},0.02),false);
+    for(let i=0;i<30;i++){const y=0.04+i*0.03;w.addWall({x:0.1,y},{x:0.2,y},0.01);}
+    assert.equal(w.customWallCount,24);
+    w.configureWorld({boundary:"triangle"});assert.ok(w.customWallCount<24);
+    w.dispose();assert.equal(w.customWallCount,0);
+  }finally{w.dispose();}
+});

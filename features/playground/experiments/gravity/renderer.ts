@@ -8,23 +8,45 @@ export const gravityRenderer:RendererFactory=canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
   const world=new GravityWorld();let seeded=false;
   let start:PointerSample|undefined,latest:PointerSample|undefined;
-  const pending:{start:PointerSample;end:PointerSample}[]=[];
+  const pending:PointerSample[]=[];
+  let activeTool="spawn",gestureTool="spawn";
   return {
-    pointer(sample){
-      if(sample.active){if(!start)start=sample;latest=sample;}
-      else if(sample.cancelled){start=undefined;latest=undefined;}
-      else if(start){if(pending.length>=16)pending.shift();pending.push({start,end:latest??start});start=undefined;latest=undefined;}
-    },
+    pointer(sample){if(pending.length>=64)pending.splice(1,1);pending.push(sample);},
     draw({width,height,pixelRatio,delta,values}){
       const settings:GravitySettings={gravity:Number(values.gravity),restitution:Number(values.restitution),friction:Number(values.friction),drag:Number(values.drag)};
       const limit=Number(values.limit);world.configure(settings);world.configureWorld(worldFromValues(values));world.configureShape(shapeFromValues(values));world.configureMultiplication(multiplicationFromValues(values));world.trim(limit);
       if(!seeded){world.seed();seeded=true;world.trim(limit);}
-      for(const event of pending){
-        const [x,y]=roomCoordinates(event.start.x,event.start.y,width,height);
-        const [ex,ey]=roomCoordinates(event.end.x,event.end.y,width,height);
-        world.spawn(x,y,Number(values.radius),(ex-x)*6,(ey-y)*6,limit);
+      const tool=String(values.tool??"spawn"),strength=Number(values.toolStrength??1),radius=Number(values.toolRadius??0.2);
+      const point=(sample:PointerSample)=>{const [x,y]=roomCoordinates(sample.x,sample.y,width,height);return {x,y};};
+      if(activeTool!==tool){world.releaseGrab();start=latest=undefined;pending.length=0;activeTool=tool;}
+      for(const sample of pending){
+        if(sample.active){
+          const p=point(sample);
+          if(!start){
+            start=sample;gestureTool=tool;
+            if(tool==="grab")world.beginGrab(p);
+            if(tool==="erase")world.eraseAt(p);
+            if(tool==="freeze")world.toggleFreeze(p);
+            if(tool==="attract"||tool==="repel"||tool==="wind")world.applyToolImpulse(p,tool,radius,strength,1/60);
+          }
+          latest=sample;
+          if(gestureTool==="grab")world.moveGrab(p);
+        }else{
+          if(start&&!sample.cancelled){
+            const a=point(start),b=point(latest??start),velocity={x:(b.x-a.x)*6,y:(b.y-a.y)*6};
+            if(gestureTool==="spawn")world.spawn(a.x,a.y,Number(values.radius),velocity.x,velocity.y,limit);
+            if(gestureTool==="launch")world.launchAt(a,velocity,strength);
+            if(gestureTool==="wall")world.addWall(a,b,Number(values.wallThickness??0.02));
+            if(gestureTool==="wind"&&Math.hypot(velocity.x,velocity.y)>0.01)world.applyToolImpulse(b,"wind",radius,strength,0.05,velocity);
+          }
+          world.releaseGrab();start=latest=undefined;
+        }
       }
       pending.length=0;
+      if(start&&latest&&delta>0&&(gestureTool==="attract"||gestureTool==="repel"||gestureTool==="wind")){
+        const a=point(start),b=point(latest),v={x:b.x-a.x,y:b.y-a.y};
+        world.applyToolImpulse(b,gestureTool,radius,strength,delta,Math.hypot(v.x,v.y)>0.001?v:{x:1,y:0});
+      }
       if(delta>0)world.advance(delta,settings);
       // External events are separate from the per-step multiplication queue.
       world.drainCollisions();
@@ -54,12 +76,13 @@ export const gravityRenderer:RendererFactory=canvas=>{
           outline(b.shape,r).forEach((p,i)=>{const px=x+p.x*co-p.y*si,py=y+p.x*si+p.y*co;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();
         }
         ctx.stroke();
+        if(b.frozen){ctx.save();ctx.globalAlpha=0.5;ctx.fill();ctx.restore();}
         if(values.vectors){ctx.strokeStyle=colors.secondary;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+b.vx*side*0.08,y+b.vy*side*0.08);ctx.stroke();}
       }
       if(start&&latest){
         ctx.strokeStyle=colors.secondary;
         const [x,y]=roomCoordinates(start.x,start.y,width,height),[ex,ey]=roomCoordinates(latest.x,latest.y,width,height);
-        ctx.beginPath();ctx.moveTo(ox+x*side,oy+y*side);ctx.lineTo(ox+ex*side,oy+ey*side);ctx.stroke();
+        ctx.beginPath();if(["attract","repel","wind"].includes(gestureTool))ctx.arc(ox+ex*side,oy+ey*side,radius*side,0,Math.PI*2);else{ctx.moveTo(ox+x*side,oy+y*side);ctx.lineTo(ox+ex*side,oy+ey*side);}ctx.stroke();
       }
       ctx.font="11px monospace";ctx.fillText(world.count+"/"+limit+" BODIES",8,12,Math.max(1,width-16));
       if(values.multiply){const generation=world.bodies.reduce((max,b)=>Math.max(max,b.generation),0);ctx.fillText("SPAWNED "+world.spawnedCount+" / GEN "+generation+(world.count>=limit?" / LIMIT":""),8,26,Math.max(1,width-16));}

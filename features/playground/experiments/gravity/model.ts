@@ -1,6 +1,10 @@
 import type { Parameter, Values } from "../../core/parameters";
 const option=(value:string,en:string,th:string)=>({value,label:{en,th}});
 export const gravitySchema:readonly Parameter[]=[
+  {id:"tool",kind:"select",label:{en:"Interaction tool",th:"เครื่องมือโต้ตอบ"},initial:"spawn",options:[option("spawn","Spawn / fling new body","สร้าง / ขว้างวัตถุใหม่"),option("grab","Grab","จับลาก"),option("launch","Launch existing body","ขว้างวัตถุเดิม"),option("attract","Attract","ดึงดูด"),option("repel","Repel","ผลัก"),option("erase","Erase","ลบ"),option("wall","Draw wall","สร้างกำแพง"),option("wind","Wind impulse","แรงลม"),option("freeze","Freeze / unfreeze","ตรึง / ปลดตรึง")]},
+  {id:"toolRadius",kind:"range",label:{en:"Tool radius",th:"รัศมีเครื่องมือ"},min:0.05,max:0.5,step:0.05,initial:0.2},
+  {id:"toolStrength",kind:"range",label:{en:"Tool strength",th:"ความแรงเครื่องมือ"},min:0.2,max:3,step:0.1,initial:1},
+  {id:"wallThickness",kind:"range",label:{en:"Wall thickness",th:"ความหนากำแพง"},min:0.01,max:0.05,step:0.005,initial:0.02},
   {id:"boundary",kind:"select",label:{en:"World boundary",th:"ขอบเขตโลก"},initial:"square",options:[option("square","Square","สี่เหลี่ยม"),option("circle","Circle","วงกลม"),option("triangle","Triangle","สามเหลี่ยม"),option("hexagon","Hexagon","หกเหลี่ยม"),option("wrap","Open / wrap","เปิด / วนขอบ")]},
   {id:"worldOrientation",kind:"range",label:{en:"Boundary orientation (°)",th:"มุมขอบเขต (°)"},min:0,max:360,step:5,initial:0},
   {id:"gravityDirection",kind:"range",label:{en:"Gravity direction (°)",th:"ทิศแรงโน้มถ่วง (°)"},min:0,max:360,step:5,initial:0},
