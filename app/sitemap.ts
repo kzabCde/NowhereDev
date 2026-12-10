@@ -11,5 +11,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 1,
     },
+    {
+      url: `${siteConfig.siteUrl.replace(/\/$/, "")}/playground`,
+      changeFrequency: "monthly",
+      priority: 0.7,
+    },
   ];
 }
