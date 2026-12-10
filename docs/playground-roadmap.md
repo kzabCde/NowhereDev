@@ -33,3 +33,9 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 - Particle Theory: up to 3000 CPU particles with spring-damped targets, sphere projection/ring/spiral/grid, attraction/repulsion, rotation, size and trails. Live morph while playing; paused shape changes snap. No GPU or WebGL claim.
 - Shared pointer adapter supports one captured mouse/touch/pen pointer, normalized coordinates, release/cancel/blur/visibility cleanup, and keyboard-accessible center interaction. Existing noninteractive canvases unchanged. Paused interaction renders an explicit step without starting a loop.
 - Four ready experiments in draft; other four remain planned. No dependencies or database added. Browser checks still needed for mobile pointer capture, real rendering, reduced motion and performance at maximum settings.
+
+## M06 implementation
+- Sound Sculpture: browser Web Audio analyser (FFT 2048), logarithmic spectrum, waveform and radial views; silent synthetic demo, local file playback (50 MB cap, browser-supported codecs), explicit microphone permission without speaker monitoring. Stop, source replacement, tab hide and unmount release media tracks, context and object URL; no recording/upload. Visual play/pause is separate from audio source controls.
+- Gravity Room: bounded 2D circular rigid-body approximation, fixed-step gravity and pairwise impulse collisions, restitution, surface friction, drag, spawn/fling pointer and accessible center action. Not a general-purpose rigid-body engine.
+- Shared workspace gains optional toolbar for source controls inside fullscreen. Existing modules keep prior behavior. Six entries ready in draft. No runtime dependencies or database added.
+- Browser verification remains required for real audio decoding, permission denial/late grants, autoplay, tab cleanup, mobile pointer input, collision rendering and performance.

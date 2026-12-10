@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import { normalizeValue, normalizeValues, randomizeValues, type Parameter } from "../core/parameters";
 import { MAX_PRESETS, parsePresets, presetKey, serializePresets, type Preset } from "../core/presets";
@@ -10,7 +10,7 @@ import ControlPanel from "./ControlPanel";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema, factory, interactive = false }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean }) {
+export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode }) {
   const { language } = useLanguage();
   const th = language === "th";
   const [values, setValues] = useState(() => normalizeValues(schema, null));
@@ -96,6 +96,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
         {interactive && <button className={button} type="button" disabled={error} onClick={() => interact.current()}>{th ? "โต้ตอบที่จุดกลาง" : "Interact at center"}</button>}
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>
+      {toolbar && <div className="border-b border-border p-3">{toolbar}</div>}
       <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="relative min-w-0 bg-[#101315]">
           <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${full || expanded ? "h-[55dvh]" : "h-[clamp(16rem,55vw,34rem)]"}`} />
