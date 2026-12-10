@@ -12,7 +12,7 @@ export default function Footer() {
     <footer className="border-t border-border px-6 py-10 lg:px-10">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 md:flex-row md:items-end md:justify-between">
         <div>
-          <Link href="#home" className="inline-flex items-center gap-3">
+          <Link href="/#home" className="inline-flex items-center gap-3">
             <span className="grid h-9 w-9 place-items-center border border-foreground bg-foreground font-mono text-[11px] font-bold tracking-[-0.08em] text-background">
               N/D
             </span>
@@ -37,7 +37,7 @@ export default function Footer() {
             <Github size={14} /> GitHub
           </Link>
           <Link
-            href="#home"
+            href="#main-content"
             className="inline-flex h-10 items-center gap-2 border border-border px-3 font-mono text-[10px] uppercase tracking-[0.09em] text-muted-foreground transition-colors hover:border-primary hover:text-primary"
           >
             {language === "th" ? "กลับด้านบน" : "Back to top"} <ArrowUp size={14} />

@@ -30,6 +30,7 @@ export const siteConfig = {
     { label: { en: "Capabilities", th: "ความสามารถ" }, href: "#capabilities" },
     { label: { en: "Journey", th: "เส้นทาง" }, href: "#journey" },
     { label: { en: "About", th: "เกี่ยวกับ" }, href: "#about" },
+    { label: { en: "Playground", th: "Playground" }, href: "/playground" },
     { label: { en: "Contact", th: "ติดต่อ" }, href: "#contact" },
   ],
   hero: {

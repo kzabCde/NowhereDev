@@ -1,0 +1,161 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { canvasSize, frameDelta, pointerSample, type PointerSample, type Renderer, type RendererFactory } from "./runtime";
+import type { Values } from "./parameters";
+
+export function useExperimentCanvas(factory: RendererFactory, values: Values, playing: boolean, resetToken: number, minFrameInterval = 0, revision = 0) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const latest = useRef({ values, playing });
+  const invalidate = useRef<() => void>(() => {});
+  const interact = useRef<() => void>(() => {});
+  const stepOnce = useRef<() => void>(() => {});
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    latest.current = { values, playing };
+    invalidate.current();
+  }, [values, playing, revision]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let renderer: Renderer | undefined;
+    let stopped = false;
+    let raf: number | null = null;
+    let elapsed = 0;
+    let previous: number | null = null;
+    let dirty = true;
+    let manualStep = false;
+    let visible = true;
+    let intersection: IntersectionObserver | undefined;
+    let disposed = false;
+    let size = canvasSize(1, 1, 1);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const cancel = () => { if (raf !== null) cancelAnimationFrame(raf); raf = null; previous = null; };
+    const dispose = () => { if (!disposed) { disposed = true; try { renderer?.dispose(); } catch {} } };
+    const fail = () => { stopped = true; cancel(); dispose(); setError(true); };
+    const resize = () => {
+      if (stopped || !renderer) return;
+      const bounds = canvas.getBoundingClientRect();
+      const next = canvasSize(bounds.width, bounds.height, window.devicePixelRatio || 1);
+      if (next.width !== size.width || next.height !== size.height || next.pixelRatio !== size.pixelRatio || canvas.width !== next.backingWidth || canvas.height !== next.backingHeight) {
+        size = next;
+        if (canvas.width !== size.backingWidth) canvas.width = size.backingWidth;
+        if (canvas.height !== size.backingHeight) canvas.height = size.backingHeight;
+        renderer.resize?.(size.width, size.height, size.pixelRatio);
+      }
+    };
+    const tick = (now: number) => {
+      raf = null;
+      if (stopped || document.hidden || !renderer) return;
+      try {
+        resize();
+        const animate = latest.current.playing && !motion.matches && visible;
+        if (animate && !dirty && previous !== null && now - previous < minFrameInterval - 1) { raf = requestAnimationFrame(tick); return; }
+        const delta = animate ? frameDelta(previous, now) : 0;
+        elapsed += delta;
+        previous = animate ? now : null;
+        if (animate || dirty) renderer.draw({ width: size.width, height: size.height, pixelRatio: size.pixelRatio, elapsed, delta, values: latest.current.values, manualStep });
+        manualStep = false;
+        dirty = false;
+        if (animate) raf = requestAnimationFrame(tick);
+      } catch { fail(); }
+    };
+    const schedule = () => {
+      dirty = true;
+      if (!latest.current.playing || motion.matches || !visible) previous = null;
+      if (!stopped && !document.hidden && raf === null) raf = requestAnimationFrame(tick);
+    };
+    let activeId: number | null = null;
+    let sample: PointerSample | undefined;
+    const deliver = (next: PointerSample) => {
+      if (stopped || !renderer?.pointer) return;
+      try { renderer.pointer(next); schedule(); } catch { fail(); }
+    };
+    const updatePointer = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      sample = pointerSample((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, sample);
+      deliver(sample);
+    };
+    const down = (event: PointerEvent) => {
+      if (!renderer?.pointer || activeId !== null || event.button !== 0) return;
+      activeId = event.pointerId;
+      sample = undefined;
+      try { canvas.setPointerCapture(event.pointerId); } catch { /* pointer may already be gone */ }
+      updatePointer(event);
+    };
+    const move = (event: PointerEvent) => { if (event.pointerId === activeId) updatePointer(event); };
+    const release = (cancelled = true) => {
+      const id = activeId;
+      activeId = null;
+      if (sample) deliver({ ...sample, dx: 0, dy: 0, active: false, cancelled });
+      sample = undefined;
+      if (id !== null) { try { if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch {} }
+    };
+    const up = (event: PointerEvent) => { if (event.pointerId === activeId) { if (event.type === "pointerup") updatePointer(event); release(event.type !== "pointerup"); } };
+    const blur = () => release();
+    const visibility = () => { if (document.hidden) { release(); cancel(); } else schedule(); };
+    const onMotion = () => { cancel(); schedule(); };
+    let observer: ResizeObserver | undefined;
+    setError(false);
+    try {
+      renderer = factory(canvas);
+      invalidate.current = schedule;
+      stepOnce.current = () => { manualStep = true; schedule(); };
+      if (renderer.pointer) {
+        interact.current = () => {
+          const center = pointerSample(0.5, 0.5);
+          deliver(center);
+          deliver({ ...center, active: false });
+        };
+        canvas.addEventListener("pointerdown", down);
+        canvas.addEventListener("pointermove", move);
+        canvas.addEventListener("pointerup", up);
+        canvas.addEventListener("pointercancel", up);
+        canvas.addEventListener("lostpointercapture", up);
+        window.addEventListener("blur", blur);
+      }
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver(schedule);
+        observer.observe(canvas);
+      }
+      if (typeof IntersectionObserver !== "undefined") {
+        intersection = new IntersectionObserver(([entry]) => {
+          if (!entry) return;
+          visible = entry.isIntersecting;
+          if (!visible) { release(); cancel(); }
+          else schedule();
+        });
+        intersection.observe(canvas);
+      }
+      window.addEventListener("resize", schedule);
+      document.addEventListener("visibilitychange", visibility);
+      motion.addEventListener("change", onMotion);
+      schedule();
+    } catch { fail(); }
+    return () => {
+      stopped = true;
+      cancel();
+      release();
+      invalidate.current = () => {};
+      interact.current = () => {};
+      stepOnce.current = () => {};
+      canvas.removeEventListener("pointerdown", down);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerup", up);
+      canvas.removeEventListener("pointercancel", up);
+      canvas.removeEventListener("lostpointercapture", up);
+      window.removeEventListener("blur", blur);
+      observer?.disconnect();
+      intersection?.disconnect();
+      window.removeEventListener("resize", schedule);
+      document.removeEventListener("visibilitychange", visibility);
+      motion.removeEventListener("change", onMotion);
+      dispose();
+    };
+  }, [factory, resetToken, minFrameInterval]);
+
+  return { canvasRef, error, interact, stepOnce };
+}

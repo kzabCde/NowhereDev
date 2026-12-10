@@ -1,0 +1,53 @@
+# Playground — single draft PR
+- M01: app routes, navigation, bilingual registry, metadata.
+- M02: gallery, motion, filtering, responsive layout.
+- M03: shared runtime, controls, presets, fullscreen.
+- M04: Form & Formula and Type in Motion.
+- M05: Fluid Dynamics and Particle Theory.
+- M06: Sound Sculpture and Gravity Room.
+- M07: Material Lab and Neural Lab.
+- M08: exports, performance, mobile, accessibility, regression.
+
+Keep all milestones on feat/interactive-playground in one draft PR. Verify each before moving to the next. Do not merge or deploy. Planned entries are not working experiments and must not be labeled ready until their real implementation is integrated. No database, login or server-side uploads are required.
+
+## M02 implementation
+- Editorial gallery with deterministic SVG concept art, bilingual filters, visible counts, and keyboard-accessible concept links. Planned entries remain explicitly unavailable for play.
+- Responsive one/two/three-column layout, theme tokens, reduced-motion CSS, no WebGL or new runtime dependencies.
+- Tailwind now scans features/ to include M01 and future Playground utilities.
+- Test: npm run test:playground; npm run build. Manual browser checks: EN/TH, light/dark, widths 320/768/1440, all seven filters, concept navigation/back, keyboard focus, reduced motion, no horizontal overflow. Record actual results before marking release-ready.
+
+## M03 implementation
+- Shared typed parameter schema, normalization, randomize/reset, Canvas 2D renderer adapter with resize, DPR/pixel budget, pause/visibility/reduced-motion and dispose lifecycle. Renderer factories must be stable and own cleanup for resources they allocate.
+- ExperimentShell integrates accessible controls, native fullscreen with expanded fallback, versioned local presets scoped by slug, no external requests. Use a stable schema/factory and key the shell by experiment slug when switching modules.
+- Infrastructure-only /playground/engine-preview route is noindex and linked from planned detail pages; no experiment status changes. M04–M07 must implement actual renderers and register playable entries separately. Non-Canvas renderers can introduce adapters as needed.
+- Test npm run test:playground and npm run build. Browser checklist: Play/Pause/Reset/Randomize, slider/checkbox/select/text, preset save/load/delete/reload and storage denial, native/fallback fullscreen, mobile layout, reduced motion, background tab pause, navigation and cleanup. Browser results must be verified separately.
+
+## M04 implementation
+- EXP.002 Form & Formula: four real parametric curve families, frequency, phase, amplitude, layers, stroke, palette and grid. Spirograph closes over the correct rational period. Bounded sampling.
+- EXP.003 Type in Motion: user text, four motion patterns, font family and weight, scaling, layer count/spacing, strength/speed, outline and color inversion. Draw whole strings to preserve browser text shaping; no external font downloads.
+- Both use shared M03 shell and lazy client modules, isolated presets and paused initial frame. Only these two entries are marked ready in the draft; remaining six stay planned. Ready routes enter sitemap.
+- Automated model and mocked Canvas renderer tests added; GitHub Actions runs all Playground unit tests on PRs touching the feature. Browser verification (Thai rendering, text fit, presets, motion, mobile and fullscreen) remains a separate release gate. PNG/video export is M08, not M04.
+
+## M05 implementation
+- Fluid Dynamics: CPU stable-fluids approximation (implicit viscosity/dye diffusion, pressure projection, semi-Lagrangian advection, dye decay, bounded 32/48/64 square grids), pointer dye/momentum injection, palette and velocity overlay. The square simulated domain is stretched to the canvas; not engineering CFD.
+- Particle Theory: up to 3000 CPU particles with spring-damped targets, sphere projection/ring/spiral/grid, attraction/repulsion, rotation, size and trails. Live morph while playing; paused shape changes snap. No GPU or WebGL claim.
+- Shared pointer adapter supports one captured mouse/touch/pen pointer, normalized coordinates, release/cancel/blur/visibility cleanup, and keyboard-accessible center interaction. Existing noninteractive canvases unchanged. Paused interaction renders an explicit step without starting a loop.
+- Four ready experiments in draft; other four remain planned. No dependencies or database added. Browser checks still needed for mobile pointer capture, real rendering, reduced motion and performance at maximum settings.
+
+## M06 implementation
+- Sound Sculpture: browser Web Audio analyser (FFT 2048), logarithmic spectrum, waveform and radial views; silent synthetic demo, local file playback (50 MB cap, browser-supported codecs), explicit microphone permission without speaker monitoring. Stop, source replacement, tab hide and unmount release media tracks, context and object URL; no recording/upload. Visual play/pause is separate from audio source controls.
+- Gravity Room: bounded 2D circular rigid-body approximation, fixed-step gravity and pairwise impulse collisions, restitution, surface friction, drag, spawn/fling pointer and accessible center action. Not a general-purpose rigid-body engine.
+- Shared workspace gains optional toolbar for source controls inside fullscreen. Existing modules keep prior behavior. Six entries ready in draft. No runtime dependencies or database added.
+- Browser verification remains required for real audio decoding, permission denial/late grants, autoplay, tab cleanup, mobile pointer input, collision rendering and performance.
+
+## M07 implementation
+- Material Lab: bounded CPU procedural sphere shader (96/144/192 square pixels), chrome/glass/holographic/matte, environment rotation, roughness, metallic and glass IOR, Schlick Fresnel and front-surface Snell refraction approximation. Not full PBR, GPU WebGL, or physically accurate glass. Cached raster while stationary.
+- Neural Lab: seeded synthetic binary datasets, actual single-hidden-layer MLP with BCE/sigmoid output, full-batch backpropagation, learning rate, hidden units, activation, noise, seed, bounded epochs and decision boundary from inference. Training accuracy is in-sample, not held-out evaluation. Structural dataset/model changes reinitialize training; presets store parameters only, not weights. Play trains; Pause freezes; explicit epoch step works even under reduced motion.
+- All eight modules integrated via lazy routes and ready on draft. No dependencies, remote AI API, or DB. Browser rendering, mobile performance, accessibility and full release testing remain M08 gates.
+
+## M08 implementation
+- PNG via Canvas toBlob, video-only MediaRecorder (WebM preferred, MP4 fallback) with explicit start/stop, 15 s/40 MiB limits, local downloadable Blob URLs, cancellation on reset, hidden tab, error or unmount. No audio track, no upload.
+- IntersectionObserver stops continuous offscreen rendering; 30 FPS cap for heavy CPU modules; max 4096 backing dimension and 4 MP budget. Pointer cancellation no longer spawns gravity bodies; pointerup samples final coordinates. Renderer failure disposes once.
+- Expanded fullscreen fallback traps Tab focus, makes outside siblings inert, restores previous state on exit. Larger mobile control targets and narrower gutters; reduced motion and keyboard epoch step remain. Audio reset stops source and changes trigger paused redraw.
+- Production-build browser regression added using pinned CI-only Playwright (Chromium and WebKit emulation), plus export and cancellation tests. Browser/device results must be read from CI, not inferred. Physical mobile devices, real mic permission/device, sustained FPS and screen-reader checks remain manual.
+- Keep PR draft and production unchanged pending explicit approval.

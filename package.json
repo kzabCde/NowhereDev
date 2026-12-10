@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:playground": "node --test tests/playground-*.test.cjs"
   },
   "dependencies": {
     "framer-motion": "^11.11.17",

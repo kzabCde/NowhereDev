@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Menu, X, ArrowUpRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
@@ -11,15 +12,19 @@ import { useLanguage, localize } from "@/components/providers/LanguageProvider";
 import { cn } from "@/lib/utils";
 
 export default function Navbar() {
+  const pathname = usePathname();
+  const isHome = pathname === "/";
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { language, setLanguage } = useLanguage();
 
   const sectionIds = useMemo(
-    () => siteConfig.navLinks.map((link) => link.href.replace("#", "")),
+    () => siteConfig.navLinks.filter((link) => link.href.startsWith("#")).map((link) => link.href.slice(1)),
     []
   );
   const active = useActiveSection(sectionIds);
+  const destination = (href: string) => href.startsWith("#") && !isHome ? `/${href}` : href;
+  const selected = (href: string) => href.startsWith("#") ? isHome && active === href.slice(1) : pathname === href || pathname.startsWith(`${href}/`);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -45,7 +50,7 @@ export default function Navbar() {
     >
       <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6 lg:h-20 lg:px-10">
         <Link
-          href="#home"
+          href={destination("#home")}
           className="group flex items-center gap-3"
           aria-label={`${siteConfig.brand} home`}
         >
@@ -57,14 +62,14 @@ export default function Navbar() {
           </span>
         </Link>
 
-        <div className="hidden items-center gap-0.5 md:flex">
+        <div className="hidden items-center gap-0.5 xl:flex">
           {siteConfig.navLinks.map((link) => {
-            const id = link.href.replace("#", "");
-            const isActive = active === id;
+            const isActive = selected(link.href);
             return (
               <Link
                 key={link.href}
-                href={link.href}
+                href={destination(link.href)}
+                aria-current={selected(link.href) ? (link.href.startsWith("#") ? "location" : "page") : undefined}
                 className={cn(
                   "relative px-3 py-2 font-mono text-xs uppercase tracking-[0.12em] transition-colors",
                   isActive
@@ -106,8 +111,8 @@ export default function Navbar() {
           </div>
           <ThemeToggle className="hidden sm:inline-flex" />
           <Link
-            href="#contact"
-            className="hidden h-9 items-center gap-2 border border-primary bg-primary px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-primary-foreground transition-colors hover:bg-primary/85 md:inline-flex"
+            href={destination("#contact")}
+            className="hidden h-9 items-center gap-2 border border-primary bg-primary px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-primary-foreground transition-colors hover:bg-primary/85 xl:inline-flex"
           >
             {language === "th" ? "คุยเรื่องโปรเจกต์" : "Start a project"}
             <ArrowUpRight size={14} />
@@ -118,7 +123,7 @@ export default function Navbar() {
             aria-expanded={isOpen}
             aria-controls="mobile-drawer"
             onClick={() => setIsOpen((value) => !value)}
-            className="inline-flex h-10 w-10 items-center justify-center border border-border bg-background text-foreground transition-colors hover:border-primary md:hidden"
+            className="inline-flex h-10 w-10 items-center justify-center border border-border bg-background text-foreground transition-colors hover:border-primary xl:hidden"
           >
             {isOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
@@ -132,13 +137,14 @@ export default function Navbar() {
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
-            className="absolute inset-x-0 top-full border-y border-border bg-background p-6 md:hidden"
+            className="absolute inset-x-0 top-full max-h-[calc(100dvh-5rem)] overflow-y-auto border-y border-border bg-background p-6 xl:hidden"
           >
             <div className="mx-auto flex max-w-7xl flex-col gap-1">
               {siteConfig.navLinks.map((link, index) => (
                 <Link
                   key={link.href}
-                  href={link.href}
+                  href={destination(link.href)}
+                aria-current={selected(link.href) ? (link.href.startsWith("#") ? "location" : "page") : undefined}
                   onClick={() => setIsOpen(false)}
                   className="flex items-center justify-between border-b border-border py-4 text-base font-medium text-foreground"
                 >

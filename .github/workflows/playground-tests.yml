@@ -1,0 +1,70 @@
+name: Playground unit tests
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'features/playground/**'
+      - 'app/playground/**'
+      - 'tests/playground-*.test.cjs'
+      - 'tests/browser/**'
+      - 'components/**'
+      - 'app/layout.tsx'
+      - 'app/globals.css'
+      - 'tailwind.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/playground-tests.yml'
+  push:
+    branches: ['feat/interactive-playground']
+    paths:
+      - 'features/playground/**'
+      - 'app/playground/**'
+      - 'tests/playground-*.test.cjs'
+      - 'tests/browser/**'
+      - 'components/**'
+      - 'app/layout.tsx'
+      - 'app/globals.css'
+      - 'tailwind.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/playground-tests.yml'
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run test:playground
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      # Browser harness is CI-only; keep application dependency tree and lockfile unchanged.
+      - run: npm install --prefix "$RUNNER_TEMP/playground-browser" --no-save --package-lock=false --no-audit --no-fund @playwright/test@1.56.1
+      - run: '"$RUNNER_TEMP/playground-browser/node_modules/.bin/playwright" install --with-deps chromium webkit'
+      - run: |
+          export NODE_PATH="$RUNNER_TEMP/playground-browser/node_modules"
+          "$RUNNER_TEMP/playground-browser/node_modules/.bin/playwright" test --config=tests/browser/playwright.config.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playground-browser-results
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
