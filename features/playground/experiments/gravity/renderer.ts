@@ -1,12 +1,13 @@
-import { paletteFor, blend } from "../../core/colors";
+import { paletteFor, blend, alpha } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { multiplicationFromValues, roomCoordinates, type GravitySettings } from "./model";
 import { GravityWorld } from "./physics";
-import { outline, shapeFromValues } from "./shapes";
+import { shapeFromValues } from "./shapes";
 import { worldFromValues } from "./world";
+import { visualSettings, bodyColor, paintBody, VisualHistory } from "./visuals";
 export const gravityRenderer:RendererFactory=canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
-  const world=new GravityWorld();let seeded=false;
+  const world=new GravityWorld(),history=new VisualHistory();let seeded=false,lastWorld="";
   let start:PointerSample|undefined,latest:PointerSample|undefined;
   const pending:PointerSample[]=[];
   let activeTool="spawn",gestureTool="spawn";
@@ -49,7 +50,10 @@ export const gravityRenderer:RendererFactory=canvas=>{
       }
       if(delta>0)world.advance(delta,settings);
       // External events are separate from the per-step multiplication queue.
-      world.drainCollisions();
+      const events=world.drainCollisions(),bodies=world.bodies,visual=visualSettings(values);
+      const worldKey=[values.boundary,values.worldOrientation,values.obstacles].join("/");
+      if(worldKey!==lastWorld){history.clearTrails();lastWorld=worldKey;}
+      history.update(bodies,events,visual.trailLength,delta>0,visual.trails);
       const side=Math.max(1,Math.min(width,height)*0.9),ox=(width-side)/2,oy=(height-side)/2;
       const colors=paletteFor("gravity",values),ink=colors.primary;
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);ctx.fillStyle=colors.background;ctx.fillRect(0,0,width,height);
@@ -60,33 +64,38 @@ export const gravityRenderer:RendererFactory=canvas=>{
       else if(boundary.length){path(boundary);ctx.stroke();}
       else{ctx.setLineDash([5,5]);ctx.strokeRect(ox,oy,side,side);ctx.setLineDash([]);}
       ctx.save();if(boundary.length){path(boundary);ctx.clip();}
-      ctx.beginPath();ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.16):"#292e31";
+      if(visual.grid){ctx.beginPath();ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.16):"#292e31";
       for(let i=1;i<10;i++){const p=i*side/10;ctx.moveTo(ox+p,oy);ctx.lineTo(ox+p,oy+side);ctx.moveTo(ox,oy+p);ctx.lineTo(ox+side,oy+p);}
-      ctx.stroke();ctx.restore();
+      ctx.stroke();}ctx.restore();
       ctx.strokeStyle=colors.secondary;ctx.fillStyle=blend(colors.background,colors.secondary,0.25);
       for(const obstacle of world.obstacleOutlines){path(obstacle);ctx.fill();ctx.stroke();}
       ctx.strokeStyle=ink;ctx.fillStyle=ink;ctx.lineWidth=1.4;
-      for(const [index,b] of world.bodies.entries()){
-        ctx.strokeStyle=colors.custom&&index%2?colors.secondary:ink;
-        const x=ox+b.x*side,y=oy+b.y*side,r=b.r*side;
-        ctx.beginPath();
-        if(b.shape==="circle")ctx.arc(x,y,r,0,Math.PI*2);
-        else{
-          const co=Math.cos(b.angle),si=Math.sin(b.angle);
-          outline(b.shape,r).forEach((p,i)=>{const px=x+p.x*co-p.y*si,py=y+p.x*si+p.y*co;if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);});ctx.closePath();
+      if(visual.trails){
+        ctx.save();ctx.lineWidth=Math.max(0.5,visual.lineWidth);
+        for(const [index,b] of bodies.entries()){
+          const points=history.path(b.id),color=bodyColor(b,index,colors,visual.behavior,history.impact(b.id));
+          for(let i=1;i<points.length;i++){
+            ctx.strokeStyle=alpha(color,visual.opacity*0.65*i/points.length);
+            ctx.beginPath();ctx.moveTo(ox+points[i-1].x*side,oy+points[i-1].y*side);ctx.lineTo(ox+points[i].x*side,oy+points[i].y*side);ctx.stroke();
+          }
         }
-        ctx.stroke();
-        if(b.frozen){ctx.save();ctx.globalAlpha=0.5;ctx.fill();ctx.restore();}
+        ctx.restore();
+      }
+      for(const [index,b] of bodies.entries()){
+        const x=ox+b.x*side,y=oy+b.y*side,r=b.r*side;
+        const color=bodyColor(b,index,colors,visual.behavior,history.impact(b.id));
+        paintBody(ctx,b,x,y,r,color,colors,visual);
         if(values.vectors){ctx.strokeStyle=colors.secondary;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+b.vx*side*0.08,y+b.vy*side*0.08);ctx.stroke();}
       }
+      ctx.fillStyle=ink;
       if(start&&latest){
         ctx.strokeStyle=colors.secondary;
         const [x,y]=roomCoordinates(start.x,start.y,width,height),[ex,ey]=roomCoordinates(latest.x,latest.y,width,height);
         ctx.beginPath();if(["attract","repel","wind"].includes(gestureTool))ctx.arc(ox+ex*side,oy+ey*side,radius*side,0,Math.PI*2);else{ctx.moveTo(ox+x*side,oy+y*side);ctx.lineTo(ox+ex*side,oy+ey*side);}ctx.stroke();
       }
       ctx.font="11px monospace";ctx.fillText(world.count+"/"+limit+" BODIES",8,12,Math.max(1,width-16));
-      if(values.multiply){const generation=world.bodies.reduce((max,b)=>Math.max(max,b.generation),0);ctx.fillText("SPAWNED "+world.spawnedCount+" / GEN "+generation+(world.count>=limit?" / LIMIT":""),8,26,Math.max(1,width-16));}
+      if(values.multiply){const generation=bodies.reduce((max,b)=>Math.max(max,b.generation),0);ctx.fillText("SPAWNED "+world.spawnedCount+" / GEN "+generation+(world.count>=limit?" / LIMIT":""),8,26,Math.max(1,width-16));}
     },
-    dispose(){pending.length=0;world.dispose();start=undefined;latest=undefined;},
+    dispose(){pending.length=0;history.clear();world.dispose();start=undefined;latest=undefined;},
   };
 };

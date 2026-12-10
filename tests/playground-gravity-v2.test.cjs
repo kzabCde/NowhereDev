@@ -341,3 +341,39 @@ test("G05 wall cap, invalid placements, world changes and disposal are bounded",
     w.dispose();assert.equal(w.customWallCount,0);
   }finally{w.dispose();}
 });
+
+const {visualSettings,bodyColor,VisualHistory,paintBody,stableTint}=load(root+"/visuals.ts");
+const palette={primary:"#ff0000",secondary:"#0000ff",background:"#101315",custom:true};
+const body={id:17,x:0.5,y:0.5,vx:0,vy:0,r:0.03,angle:0,angularVelocity:0,generation:0,shape:"circle",mass:1,density:1,frozen:false};
+test("G06 legacy visuals remain outline and new settings are bounded",()=>{
+  const old=visualSettings(normalizeValues(gravitySchema,{}));assert.equal(old.style,"outline");assert.equal(old.behavior,"alternating");assert.equal(old.trails,false);
+  const newSettings=visualSettings({visualStyle:"trail",trailLength:100,glowStrength:999,bodyOpacity:-1});
+  assert.equal(newSettings.trails,true);assert.equal(newSettings.trailLength,24);assert.equal(newSettings.glow,16);assert.equal(newSettings.opacity,0.1);
+});
+test("G06 RGB behavior is stable and derives speed, generation and collisions",()=>{
+  assert.equal(bodyColor(body,0,palette,"alternating"),palette.primary);assert.equal(bodyColor(body,1,palette,"alternating"),palette.secondary);
+  assert.equal(bodyColor(body,0,palette,"impact",1),palette.secondary);assert.equal(bodyColor(body,0,palette,"impact",2),palette.primary);
+  assert.equal(bodyColor({...body,vx:3},0,palette,"speed"),palette.secondary);assert.equal(bodyColor({...body,generation:12},0,palette,"generation"),palette.secondary);
+  assert.equal(bodyColor(body,0,palette,"birth"),bodyColor(body,99,palette,"birth"));assert.ok(stableTint(body.id)>=0&&stableTint(body.id)<1);
+});
+test("G06 trail memory bounded, pause unchanged, wrapping clears path, removal clears state",()=>{
+  const h=new VisualHistory();for(let i=0;i<100;i++)h.update([{...body,x:0.1+i*0.003}],[],24,true,true);
+  assert.equal(h.path(body.id).length,24);
+  h.update([{...body,x:0.41}],[],24,false,true);assert.equal(h.path(body.id).length,24);
+  h.update([{...body,x:0.99}],[],24,true,true);assert.equal(h.path(body.id).length,1);
+  const event={phase:"start",kind:"wall",a:body.id,b:99,impact:1,normal:{x:1,y:0},time:1};
+  h.update([body],[event],12,true,true);assert.equal(h.impact(body.id),1);
+  h.update([body],[{...event,phase:"end"}],12,false,false);assert.equal(h.impact(body.id),1);assert.equal(h.path(body.id).length,0);
+  h.update([],[],12,true,true);assert.equal(h.impact(body.id),0);
+});
+test("G06 six visual styles draw actual canvas operations, preserve shape geometry",()=>{
+  for(const style of ["outline","solid","neon","gradient","glass","trail"]){
+    const calls=[],ctx=new Proxy({}, {set(t,k,v){t[k]=v;calls.push([k,v]);return true;},get(t,k){if(k in t)return t[k];return (...args)=>{calls.push([k,...args]);if(k==="createLinearGradient"||k==="createRadialGradient")return {addColorStop:(...a)=>calls.push(["stop",...a])};};}});
+    paintBody(ctx,{...body,shape:"star"},100,100,20,palette.primary,palette,visualSettings({visualStyle:style}));
+    assert.equal(calls.filter(c=>c[0]==="lineTo").length,9);assert.ok(calls.some(c=>c[0]==="restore"));
+    if(style==="solid"||style==="gradient"||style==="glass"||style==="neon")assert.ok(calls.some(c=>c[0]==="fill"));
+    if(style==="gradient")assert.ok(calls.some(c=>c[0]==="createLinearGradient"));
+    if(style==="glass")assert.ok(calls.some(c=>c[0]==="createRadialGradient"));
+    if(style==="neon")assert.ok(calls.some(c=>c[0]==="shadowBlur"&&c[1]===8));
+  }
+});

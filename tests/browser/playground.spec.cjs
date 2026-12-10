@@ -301,3 +301,19 @@ test("G05 tool selector erases and spawns bodies while preserving canvas",async(
   await shell.getByRole("button",{name:"Interact at center"}).click();
   await expect(canvas).toHaveAttribute("data-tool-count","9/60 BODIES");
 });
+
+test("G06 visual style changes actual pixels and settings survive fullscreen",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"gravity");
+  const selector=shell.getByLabel("Visual style",{exact:true});
+  const sample=()=>canvas.evaluate(el=>{const d=el.getContext("2d").getImageData(0,0,el.width,el.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>180&&d[i+1]>180&&d[i+2]>180)n++;return n;});
+  const before=await sample();await selector.selectOption("solid");
+  await expect.poll(sample).toBeGreaterThan(before);
+  await shell.getByLabel("Color behavior",{exact:true}).selectOption("generation");
+  await shell.getByRole("checkbox",{name:"Motion trails",exact:true}).check();
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(selector).toBeHidden();
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(selector).toHaveValue("solid");
+  await expect(shell.getByLabel("Color behavior",{exact:true})).toHaveValue("generation");
+});
