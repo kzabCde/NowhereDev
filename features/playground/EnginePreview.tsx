@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import ExperimentShell from "./components/ExperimentShell";
+import { paletteFor, blend } from "./core/colors";
 import type { Parameter } from "./core/parameters";
 import type { RendererFactory } from "./core/runtime";
 
@@ -18,17 +19,18 @@ const factory: RendererFactory = (canvas) => {
   if (!ctx) throw new Error("Canvas 2D unavailable");
   return {
     draw({ width, height, pixelRatio, elapsed, values }) {
+      const colors = paletteFor("engine-preview", values);
       ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-      ctx.fillStyle = "#101315"; ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = colors.background; ctx.fillRect(0, 0, width, height);
       if (values.grid) {
-        ctx.strokeStyle = "#272a2d"; ctx.lineWidth = 1; ctx.beginPath();
+        ctx.strokeStyle = colors.custom ? blend(colors.background, colors.secondary, 0.16) : "#272a2d"; ctx.lineWidth = 1; ctx.beginPath();
         for (let x = 0; x < width; x += 32) { ctx.moveTo(x, 0); ctx.lineTo(x, height); }
         for (let y = 0; y < height; y += 32) { ctx.moveTo(0, y); ctx.lineTo(width, y); }
         ctx.stroke();
       }
       const count = Number(values.count);
       const radius = Math.min(width, height) * 0.25;
-      ctx.strokeStyle = "#e8e8e5"; ctx.lineWidth = 1.5;
+      ctx.strokeStyle = colors.primary; ctx.lineWidth = 1.5;
       for (let i = 0; i < count; i++) {
         const angle = i / count * Math.PI * 2 + elapsed * Number(values.speed);
         const x = width / 2 + Math.cos(angle) * radius;
@@ -36,7 +38,7 @@ const factory: RendererFactory = (canvas) => {
         if (values.shape === "square") ctx.strokeRect(x - 12, y - 12, 24, 24);
         else { ctx.beginPath(); ctx.arc(x, y, 12, 0, Math.PI * 2); ctx.stroke(); }
       }
-      ctx.fillStyle = "#e8e8e5"; ctx.font = "12px monospace";
+      ctx.fillStyle = colors.secondary; ctx.font = "12px monospace";
       ctx.fillText(String(values.caption), 16, height - 20, Math.max(1, width - 32));
     },
     dispose() { /* no external resources in the infrastructure preview */ },

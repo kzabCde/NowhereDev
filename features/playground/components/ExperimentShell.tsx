@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Minimize } from "lucide-react";
 import { useLanguage, type LocalizedText } from "@/components/providers/LanguageProvider";
 import { normalizeValue, normalizeValues, randomizeValues, type Parameter } from "../core/parameters";
 import { MAX_PRESETS, parsePresets, presetKey, serializePresets, type Preset } from "../core/presets";
@@ -8,12 +9,14 @@ import { frameInterval, type RendererFactory } from "../core/runtime";
 import ExportControls from "./ExportControls";
 import { useExperimentCanvas } from "../core/useExperimentCanvas";
 import ControlPanel from "./ControlPanel";
+import { withPalette } from "../core/colors";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void }) {
+export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void }) {
   const { language } = useLanguage();
   const th = language === "th";
+  const schema = useMemo(() => withPalette(baseSchema, slug), [baseSchema, slug]);
   const [values, setValues] = useState(() => normalizeValues(schema, null));
   const [playing, setPlaying] = useState(false);
   const [resetToken, setResetToken] = useState(0);
@@ -26,7 +29,9 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
   const [reduced, setReduced] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const fullButton = useRef<HTMLButtonElement>(null);
-  const wasFull = useRef(false);
+  const exitButton = useRef<HTMLButtonElement>(null);
+  const wasImmersive = useRef(false);
+  const immersive = full || expanded;
   const { canvasRef, error, interact, stepOnce } = useExperimentCanvas(factory, values, playing, resetToken, frameInterval(slug), revision);
 
   useEffect(() => {
@@ -45,10 +50,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
 
   useEffect(() => {
     const sync = () => {
-      const active = document.fullscreenElement === root.current;
-      setFull(active);
-      if (wasFull.current && !active) fullButton.current?.focus();
-      wasFull.current = active;
+      setFull(!!root.current && document.fullscreenElement === root.current);
     };
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
@@ -67,7 +69,6 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
         }
       }
     }
-    fullButton.current?.focus();
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); setExpanded(false); return; }
       if (event.key !== "Tab") return;
@@ -82,15 +83,19 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
       document.body.style.overflow = previous;
       siblings.forEach(({element,inert})=>{element.inert=inert;});
       window.removeEventListener("keydown", escape);
-      fullButton.current?.focus();
     };
   }, [expanded]);
+  useEffect(() => {
+    if (immersive) exitButton.current?.focus({ preventScroll: true });
+    else if (wasImmersive.current) fullButton.current?.focus({ preventScroll: true });
+    wasImmersive.current = immersive;
+  }, [immersive]);
 
   async function toggleFullscreen() {
     if (expanded) { setExpanded(false); return; }
     try {
-      if (document.fullscreenElement === root.current) { await document.exitFullscreen(); return; }
-      if (root.current?.requestFullscreen && document.fullscreenEnabled) { await root.current.requestFullscreen(); return; }
+      if (root.current && document.fullscreenElement === root.current) { await document.exitFullscreen(); return; }
+      if (root.current?.requestFullscreen && document.fullscreenEnabled) { await root.current.requestFullscreen(); setFull(document.fullscreenElement === root.current); return; }
     } catch { setMessage("fullscreen"); }
     setExpanded(true);
   }
@@ -112,27 +117,27 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
   };
 
   return (
-    <div ref={root} data-testid="experiment-workspace" role={expanded ? "dialog" : undefined} aria-modal={expanded ? true : undefined} aria-label={expanded ? (th ? "พื้นที่ทดลองเต็มจอ" : "Expanded experiment workspace") : undefined} className={`border border-border bg-background ${expanded ? "fixed inset-0 z-[100] overflow-y-auto p-3 sm:p-6" : ""} ${full ? "overflow-y-auto p-3 sm:p-6" : ""}`}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+    <div ref={root} data-testid="experiment-workspace" data-immersive={immersive ? "true" : "false"} role={immersive ? "dialog" : undefined} aria-modal={immersive ? true : undefined} aria-label={immersive ? (th ? "พื้นที่ทดลองเต็มจอ" : "Expanded experiment workspace") : undefined} className={immersive ? `isolate h-full w-full overflow-hidden bg-[#101315] ${expanded ? "fixed inset-0 z-[100]" : "relative"}` : "border border-border bg-background"}>
+      <div className={immersive ? "hidden" : "flex flex-wrap items-center gap-2 border-b border-border p-3"}>
         <button className={button} type="button" aria-pressed={playing && !reduced} disabled={reduced || error} onClick={() => setPlaying((value) => !value)}>{playing && !reduced ? (th ? "หยุดชั่วคราว" : "Pause") : (th ? "เล่น" : "Play")}</button>
         <button className={button} type="button" onClick={() => { onReset?.(); setValues(normalizeValues(schema, null)); setPlaying(false); setResetToken((token) => token + 1); }}>{th ? "รีเซ็ต" : "Reset"}</button>
         <button className={button} type="button" onClick={() => setValues((current) => randomizeValues(schema, current))}>{th ? "สุ่มค่า" : "Randomize"}</button>
-        <button ref={fullButton} className={button} type="button" aria-pressed={full || expanded} onClick={toggleFullscreen}>{full || expanded ? (th ? "ออกจากโหมดเต็มจอ" : "Exit fullscreen") : (th ? "เต็มจอ" : "Fullscreen")}</button>
+        <button ref={fullButton} className={button} type="button" aria-pressed={immersive} onClick={toggleFullscreen}>{th ? "เต็มจอ" : "Fullscreen"}</button>
         {interactive && <button className={button} type="button" disabled={error} onClick={() => interact.current()}>{th ? "โต้ตอบที่จุดกลาง" : "Interact at center"}</button>}
         {stepLabel && <button className={button} type="button" disabled={error} onClick={() => stepOnce.current()}>{stepLabel[language]}</button>}
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>
-      {toolbar && <div className="border-b border-border p-3">{toolbar}</div>}
-      <div className="border-b border-border p-3"><ExportControls canvasRef={canvasRef} slug={slug} playing={playing&&!reduced} disabled={error} resetToken={resetToken}/></div>
-      <div className="grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <div className="relative min-w-0 bg-[#101315]">
-          <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${full || expanded ? "h-[clamp(14rem,50dvh,36rem)]" : "h-[clamp(15rem,55vw,34rem)]"}`} />
+      {toolbar && <div className={immersive ? "hidden" : "border-b border-border p-3"}>{toolbar}</div>}
+      <div className={immersive ? "hidden" : "border-b border-border p-3"}><ExportControls canvasRef={canvasRef} slug={slug} playing={playing&&!reduced} disabled={error} resetToken={resetToken}/></div>
+      <div className={immersive ? "h-full w-full min-w-0" : "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]"}>
+        <div className={immersive ? "relative h-full w-full min-w-0 bg-[#101315]" : "relative min-w-0 bg-[#101315]"}>
+          <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${immersive ? "h-full" : "h-[clamp(15rem,55vw,34rem)]"}`} />
           {error && <div role="alert" className="absolute inset-0 grid place-content-center gap-3 bg-background p-6 text-center">
             <p>{th ? "ไม่สามารถแสดงผลได้" : "Renderer unavailable."}</p>
             <button type="button" className={button} onClick={() => setResetToken((token) => token + 1)}>{th ? "ลองใหม่" : "Retry"}</button>
           </div>}
         </div>
-        <aside className="min-w-0 space-y-6 border-t border-border p-4 lg:border-l lg:border-t-0">
+        <aside className={immersive ? "hidden" : "min-w-0 space-y-6 border-t border-border p-4 lg:border-l lg:border-t-0"}>
           <ControlPanel schema={schema} values={values} language={language} onChange={(field, raw) => setValues((current) => ({ ...current, [field.id]: normalizeValue(field, raw) }))} />
           <section className="space-y-3 border-t border-border pt-4">
             <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">{th ? "ค่าตั้งต้นในเครื่อง" : "Local presets"} ({presets.length}/{MAX_PRESETS})</h2>
@@ -150,6 +155,7 @@ export default function ExperimentShell({ slug, schema, factory, interactive = f
           </section>
         </aside>
       </div>
+      {immersive && <button ref={exitButton} type="button" aria-label={th ? "ออกจากโหมดเต็มจอ" : "Exit fullscreen"} title={th ? "ออกจากโหมดเต็มจอ" : "Exit fullscreen"} onClick={() => void toggleFullscreen()} className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] z-10 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/50 text-white/75 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><Minimize size={20} aria-hidden="true"/></button>}
     </div>
   );
 }

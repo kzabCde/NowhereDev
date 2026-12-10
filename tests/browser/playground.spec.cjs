@@ -134,3 +134,82 @@ test("offscreen heavy canvas stops drawing and resumes on return",async({page})=
   await canvas.scrollIntoViewIfNeeded();
   await expect.poll(()=>canvas.evaluate(el=>Number(el.dataset.draws))).toBeGreaterThan(count);
 });
+
+
+for(const slug of slugs)test(slug+" immersive fallback fills viewport and hides all workspace settings",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,slug);
+  const firstControl=shell.locator("aside input, aside select").first();
+  const initialValue=await firstControl.inputValue();
+  await canvas.evaluate(el=>el.dataset.identity="same-canvas");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(shell).toHaveAttribute("data-immersive","true");
+  await expect(shell.getByRole("button")).toHaveCount(1);
+  await expect(shell.getByRole("button",{name:"Exit fullscreen"})).toBeVisible();
+  await expect(shell.locator("aside")).toBeHidden();
+  await expect(shell.getByRole("button",{name:"Export PNG"})).toHaveCount(0);
+  await expect.poll(()=>canvas.evaluate(el=>{
+    const r=el.getBoundingClientRect();
+    return Math.abs(r.left)<2&&Math.abs(r.top)<2&&Math.abs(r.width-window.innerWidth)<3&&Math.abs(r.height-window.innerHeight)<3;
+  })).toBe(true);
+  await expect(canvas).toHaveAttribute("data-identity","same-canvas");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(shell).toHaveAttribute("data-immersive","false");
+  await expect(shell.locator("aside")).toBeVisible();
+  await expect(firstControl).toHaveValue(initialValue);
+  await expect(canvas).toHaveAttribute("data-identity","same-canvas");
+  await expect(shell.getByRole("button",{name:"Fullscreen",exact:true})).toBeFocused();
+});
+test("native fullscreen is canvas-only and exits without resetting canvas",async({page,browserName})=>{
+  test.skip(browserName!=="chromium","Native element fullscreen is tested on Chromium; WebKit uses the fallback suite.");
+  const {shell,canvas}=await open(page,"formula");
+  await canvas.evaluate(el=>el.dataset.identity="native-canvas");
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect.poll(()=>shell.evaluate(el=>document.fullscreenElement===el)).toBe(true);
+  await expect(shell.getByRole("button")).toHaveCount(1);
+  await expect.poll(()=>canvas.evaluate(el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-innerWidth)<3&&Math.abs(r.height-innerHeight)<3&&Math.abs(r.top)<2&&Math.abs(r.left)<2;})).toBe(true);
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect.poll(()=>page.evaluate(()=>document.fullscreenElement===null)).toBe(true);
+  await expect(shell.getByRole("button",{name:"Pause",exact:true})).toBeVisible();
+  await expect(canvas).toHaveAttribute("data-identity","native-canvas");
+  await expect(shell.getByRole("button",{name:"Fullscreen",exact:true})).toBeFocused();
+});
+
+
+for(const slug of slugs)test(slug+" RGB palette changes actual canvas pixels and survives fullscreen",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,slug);
+  const selector=shell.locator("aside select").filter({has:page.locator('option[value="custom"]')});
+  await selector.selectOption("custom");
+  const primary=shell.getByLabel("Primary color",{exact:true});
+  const secondary=shell.getByLabel("Secondary color",{exact:true});
+  const background=shell.getByLabel("Background color",{exact:true});
+  await primary.fill("#ff0000");await secondary.fill("#00ff00");await background.fill("#0000ff");
+  await expect(shell.getByRole("slider",{name:"Primary color R"})).toHaveValue("255");
+  await expect.poll(()=>canvas.evaluate(el=>{
+    const c=el.getContext("2d"),w=el.width,h=el.height,d=c.getImageData(0,0,w,h).data;
+    let count=0;for(let i=0;i<d.length;i+=4)if(d[i]===0&&d[i+1]===0&&d[i+2]===255&&d[i+3]===255)count++;
+    return count/(w*h);
+  })).toBeGreaterThan(0.1);
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(primary).toBeHidden();
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(primary).toHaveValue("#ff0000");
+  await expect(secondary).toHaveValue("#00ff00");
+  await expect(background).toHaveValue("#0000ff");
+});
+test("RGB preset persists and RGB slider updates native picker",async({page})=>{
+  const {shell}=await open(page,"formula");
+  await shell.locator("aside select").filter({has:page.locator('option[value="custom"]')}).selectOption("custom");
+  const primary=shell.getByLabel("Primary color",{exact:true});
+  await primary.fill("#123456");
+  const red=shell.getByRole("slider",{name:"Primary color R"});
+  await red.fill("255");
+  await expect(primary).toHaveValue("#ff3456");
+  await shell.getByLabel("Preset name").fill("RGB E2E");
+  await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();
+  await shell.getByRole("button",{name:"RGB E2E",exact:true}).click();
+  await expect(primary).toHaveValue("#ff3456");
+});

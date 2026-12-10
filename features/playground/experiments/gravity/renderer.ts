@@ -1,3 +1,4 @@
+import { paletteFor, blend } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { GravityWorld, roomCoordinates, type GravitySettings } from "./model";
 export const gravityRenderer:RendererFactory=canvas=>{
@@ -22,19 +23,21 @@ export const gravityRenderer:RendererFactory=canvas=>{
       pending.length=0;
       if(delta>0)world.advance(delta,settings);
       const side=Math.max(1,Math.min(width,height)*0.9),ox=(width-side)/2,oy=(height-side)/2;
-      const ink=values.palette==="cyan"?"#9be8ef":values.palette==="amber"?"#f4c47c":"#e8e8e5";
-      ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);ctx.fillStyle="#101315";ctx.fillRect(0,0,width,height);
-      ctx.strokeStyle="#555b5e";ctx.lineWidth=1;ctx.strokeRect(ox,oy,side,side);
-      ctx.beginPath();ctx.strokeStyle="#292e31";
+      const colors=paletteFor("gravity",values),ink=colors.primary;
+      ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);ctx.fillStyle=colors.background;ctx.fillRect(0,0,width,height);
+      ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.5):"#555b5e";ctx.lineWidth=1;ctx.strokeRect(ox,oy,side,side);
+      ctx.beginPath();ctx.strokeStyle=colors.custom?blend(colors.background,colors.secondary,0.16):"#292e31";
       for(let i=1;i<10;i++){const p=i*side/10;ctx.moveTo(ox+p,oy);ctx.lineTo(ox+p,oy+side);ctx.moveTo(ox,oy+p);ctx.lineTo(ox+side,oy+p);}
       ctx.stroke();
       ctx.strokeStyle=ink;ctx.fillStyle=ink;ctx.lineWidth=1.4;
-      for(const b of world.bodies){
+      for(const [index,b] of world.bodies.entries()){
+        ctx.strokeStyle=colors.custom&&index%2?colors.secondary:ink;
         const x=ox+b.x*side,y=oy+b.y*side,r=b.r*side;
         ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.stroke();
-        if(values.vectors){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+b.vx*side*0.08,y+b.vy*side*0.08);ctx.stroke();}
+        if(values.vectors){ctx.strokeStyle=colors.secondary;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+b.vx*side*0.08,y+b.vy*side*0.08);ctx.stroke();}
       }
       if(start&&latest){
+        ctx.strokeStyle=colors.secondary;
         const [x,y]=roomCoordinates(start.x,start.y,width,height),[ex,ey]=roomCoordinates(latest.x,latest.y,width,height);
         ctx.beginPath();ctx.moveTo(ox+x*side,oy+y*side);ctx.lineTo(ox+ex*side,oy+ey*side);ctx.stroke();
       }

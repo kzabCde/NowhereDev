@@ -1,8 +1,9 @@
+import { paletteFor, alpha } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { ParticleField, type ParticleSettings, type Shape } from "./model";
 export const particleRenderer:RendererFactory=(canvas)=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
-  let field=new ParticleField(1000,"sphere"),shape:Shape="sphere",pointer:PointerSample|undefined,rotation=0,clear=true;
+  let field=new ParticleField(1000,"sphere"),shape:Shape="sphere",pointer:PointerSample|undefined,rotation=0,clear=true,lastBackground="";
   let pending:PointerSample[]=[];
   return {
     pointer(sample){pointer=sample;if(sample.active){if(pending.length>=16)pending.shift();pending.push(sample);}},
@@ -16,17 +17,19 @@ export const particleRenderer:RendererFactory=(canvas)=>{
       // Paused input is a single explicit simulation step, never an animation loop.
       if(pending.length){for(const sample of pending)field.impulse(sample,settings);if(delta===0)field.step(1/60,settings);pending=[];}
       if(delta>0)field.step(delta,settings,pointer);
+      const colors=paletteFor("particles",values);
+      if(lastBackground!==colors.background){clear=true;lastBackground=colors.background;}
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
-      ctx.fillStyle=values.trail&&delta>0&&!clear?"rgba(16,19,21,0.18)":"#101315";ctx.fillRect(0,0,width,height);clear=false;
-      const ink=values.palette==="cyan"?"#9be8ef":values.palette==="amber"?"#f4c47c":"#e8e8e5";
+      ctx.fillStyle=values.trail&&delta>0&&!clear?alpha(colors.background,0.18):colors.background;ctx.fillRect(0,0,width,height);clear=false;
+      const ink=colors.primary;
       ctx.fillStyle=ink;const r=Number(values.size);
-      ctx.beginPath();
-      for(let i=0;i<field.count;i++){
-        const x=field.x[i]*width,y=field.y[i]*height;
-        ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,Math.PI*2);
+      const groups=colors.custom?2:1;
+      for(let group=0;group<groups;group++){
+        ctx.fillStyle=group===0?ink:colors.secondary;ctx.beginPath();
+        for(let i=group;i<field.count;i+=groups){const x=field.x[i]*width,y=field.y[i]*height;ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,Math.PI*2);}
+        ctx.fill();
       }
-      ctx.fill();
-      if(pointer?.active){ctx.strokeStyle="rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*width,settings.radius*height,0,0,Math.PI*2);ctx.stroke();}
+      if(pointer?.active){ctx.strokeStyle=colors.custom?alpha(colors.secondary,0.6):"rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*width,settings.radius*height,0,0,Math.PI*2);ctx.stroke();}
     },
     dispose(){pending=[];pointer=undefined;},
   };

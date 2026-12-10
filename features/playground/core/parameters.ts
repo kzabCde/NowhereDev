@@ -1,10 +1,13 @@
 import type { LocalizedText } from "@/components/providers/LanguageProvider";
 
+import { normalizeColor, rgbToHex } from "./colors";
+
 type Common = { id: string; label: LocalizedText };
 export type Parameter =
   | (Common & { kind: "range"; min: number; max: number; step: number; initial: number })
   | (Common & { kind: "toggle"; initial: boolean })
   | (Common & { kind: "select"; initial: string; options: readonly { value: string; label: LocalizedText }[] })
+  | (Common & { kind: "color"; initial: string })
   | (Common & { kind: "text"; initial: string; maxLength: number });
 export type Values = Record<string, number | boolean | string>;
 
@@ -18,6 +21,7 @@ export function normalizeValue(field: Parameter, raw: unknown): Values[string] {
     }
     case "toggle": return typeof raw === "boolean" ? raw : field.initial;
     case "select": return typeof raw === "string" && field.options.some((option) => option.value === raw) ? raw : field.initial;
+    case "color": return normalizeColor(raw, field.initial);
     case "text": return typeof raw === "string" ? raw.slice(0, field.maxLength) : field.initial.slice(0, field.maxLength);
   }
 }
@@ -33,6 +37,7 @@ export function randomizeValues(schema: readonly Parameter[], current: Values, r
       case "range": return [field.id, normalizeValue(field, field.min + Math.floor(next() * (Math.floor((field.max - field.min) / field.step + 1e-9) + 1)) * field.step)];
       case "toggle": return [field.id, next() >= 0.5];
       case "select": return [field.id, field.options[Math.floor(next() * field.options.length)]?.value ?? field.initial];
+      case "color": return [field.id, rgbToHex([Math.floor(next()*256),Math.floor(next()*256),Math.floor(next()*256)])];
       case "text": return [field.id, values[field.id]];
     }
   }));
