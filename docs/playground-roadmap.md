@@ -58,3 +58,14 @@ Keep all milestones on feat/interactive-playground in one draft PR. Verify each 
 ## Custom RGB palette follow-up
 - Every shared workspace supports Custom RGB with primary, secondary and background colors, native swatches and independent 0–255 RGB sliders. Existing named palettes retained. Validated hex serialization; existing local presets gain defaults without migration. Randomize/reset and export use existing shared lifecycle. All eight real renderers and engine preview consume palette colors; neural class shapes remain distinguishable, material custom tint maps shading luminance to two colors. Palette controls remain hidden during immersive fullscreen. User may choose low-contrast colors; no automatic overrides.
 - Unit tests exercise RGB conversion, schemas, legacy presets and real renderer mock drawing; browser cases verify actual Canvas background pixels, fullscreen and saved values.
+
+## Gravity Room V2 — one PR, G01–G08
+- G01: Replace circle solver with Matter.js 0.20.0 (types 0.20.2), fixed 120 Hz simulation with six-substep cap, fixed world coordinates, bounded dynamic bodies and normalized renderer snapshots, static walls, settings mapping and bounded collision start/end queue. No Matter Runner or second animation loop. Preserve V1 manual spawn eviction and 100-body cap; automatic multiplication is G02.
+- G02: Collision-triggered multiplication, chance, cooldown, capacity and generation limits.
+- G03: True rigid-body shapes and rotation, shape inheritance.
+- G04: World boundaries, directional gravity, obstacles.
+- G05: Interaction tools.
+- G06: Visual styles and RGB behavior.
+- G07: Mode presets, telemetry and history.
+- G08: Mobile, performance, fullscreen, export and regression.
+G01 changes dependency and lockfile only for Matter.js and its types. Browser and CI verification required; no production deployment. G02–G08 not started.

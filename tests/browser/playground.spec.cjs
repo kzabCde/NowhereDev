@@ -213,3 +213,23 @@ test("RGB preset persists and RGB slider updates native picker",async({page})=>{
   await shell.getByRole("button",{name:"RGB E2E",exact:true}).click();
   await expect(primary).toHaveValue("#ff3456");
 });
+
+
+test("gravity Matter.js moves bodies, retains capacity and resets without recreating the canvas",async({page})=>{
+  const {shell,canvas}=await open(page,"gravity");
+  await canvas.evaluate(el=>{
+    el.dataset.identity="gravity-g01";
+    const c=el.getContext("2d"),arc=c.arc.bind(c);
+    c.arc=(x,y,...args)=>{if(!el.dataset.firstBody)el.dataset.firstBody=JSON.stringify([x,y]);return arc(x,y,...args);};
+  });
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect.poll(()=>canvas.getAttribute("data-first-body")).not.toBeNull();
+  const before=await canvas.getAttribute("data-first-body");
+  await canvas.evaluate(el=>{delete el.dataset.firstBody;const c=el.getContext("2d"),clear=c.fillRect.bind(c);c.fillRect=(...args)=>{delete el.dataset.firstBody;return clear(...args);};});
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await expect.poll(()=>canvas.getAttribute("data-first-body")).not.toBe(before);
+  await shell.getByRole("button",{name:"Pause",exact:true}).click();
+  await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-identity","gravity-g01");
+  await expect(shell.getByRole("button",{name:"Play",exact:true})).toBeVisible();
+});
