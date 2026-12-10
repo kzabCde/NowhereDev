@@ -73,7 +73,7 @@ test("fixed timestep independent of frame grouping and reverse gravity",()=>{
     for(let i=0;i<60;i++)b.advance(1/60,DEFAULT_GRAVITY);
     const state=w=>w.bodies.map(({id,...body})=>body);
     const x=state(a),y=state(b);
-    for(let i=0;i<x.length;i++)for(const key of Object.keys(x[i]))assert.ok(Math.abs(x[i][key]-y[i][key])<1e-7,key);
+    for(let i=0;i<x.length;i++)for(const key of Object.keys(x[i])){if(typeof x[i][key]==="number")assert.ok(Math.abs(x[i][key]-y[i][key])<1e-7,key);else assert.equal(x[i][key],y[i][key],key);}
   }finally{a.dispose();b.dispose();}
   const w=new GravityWorld();
   try{w.spawn(0.5,0.5,0.03,0,0,10);w.advance(0.05,{...free,gravity:-2});assert.ok(w.bodies[0].y<0.5);}
