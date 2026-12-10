@@ -1,3 +1,4 @@
+import { paletteFor, blend } from "../../core/colors";
 import type { RendererFactory } from "../../core/runtime";
 import { layerTransform, type MotionPattern } from "./model";
 
@@ -8,8 +9,10 @@ export const typographyRenderer: RendererFactory = (canvas) => {
     draw({ width, height, pixelRatio, elapsed, values }) {
       ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       ctx.globalAlpha = 1;
-      const ink = values.invert ? "#101315" : "#e8e8e5";
-      ctx.fillStyle = values.invert ? "#e8e8e5" : "#101315";
+      const colors = paletteFor("typography", values);
+      const ink = values.invert ? colors.background : colors.primary;
+      const secondary = values.invert ? colors.background : colors.secondary;
+      ctx.fillStyle = values.invert ? colors.primary : colors.background;
       ctx.fillRect(0, 0, width, height);
       const text = String(values.text);
       if (!text.trim()) return;
@@ -30,6 +33,7 @@ export const typographyRenderer: RendererFactory = (canvas) => {
         ctx.save();
         ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
         ctx.rotate(layer.angle); ctx.scale(layer.sx, layer.sy);
+        ctx.strokeStyle = ctx.fillStyle = blend(secondary, ink, copies === 1 ? 1 : i / (copies - 1));
         ctx.globalAlpha = i === copies - 1 ? 1 : 0.24 + 0.55 * (i / copies);
         if (values.outline && i < copies - 1) ctx.strokeText(text, 0, 0);
         else ctx.fillText(text, 0, 0);

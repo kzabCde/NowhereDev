@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Minimize } from "lucide-react";
 import { useLanguage, type LocalizedText } from "@/components/providers/LanguageProvider";
 import { normalizeValue, normalizeValues, randomizeValues, type Parameter } from "../core/parameters";
@@ -9,12 +9,14 @@ import { frameInterval, type RendererFactory } from "../core/runtime";
 import ExportControls from "./ExportControls";
 import { useExperimentCanvas } from "../core/useExperimentCanvas";
 import ControlPanel from "./ControlPanel";
+import { withPalette } from "../core/colors";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void }) {
+export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void }) {
   const { language } = useLanguage();
   const th = language === "th";
+  const schema = useMemo(() => withPalette(baseSchema, slug), [baseSchema, slug]);
   const [values, setValues] = useState(() => normalizeValues(schema, null));
   const [playing, setPlaying] = useState(false);
   const [resetToken, setResetToken] = useState(0);

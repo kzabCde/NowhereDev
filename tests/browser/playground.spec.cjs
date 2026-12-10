@@ -175,3 +175,41 @@ test("native fullscreen is canvas-only and exits without resetting canvas",async
   await expect(canvas).toHaveAttribute("data-identity","native-canvas");
   await expect(shell.getByRole("button",{name:"Fullscreen",exact:true})).toBeFocused();
 });
+
+
+for(const slug of slugs)test(slug+" RGB palette changes actual canvas pixels and survives fullscreen",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,slug);
+  const selector=shell.locator("aside select").filter({has:page.locator('option[value="custom"]')});
+  await selector.selectOption("custom");
+  const primary=shell.getByLabel("Primary color",{exact:true});
+  const secondary=shell.getByLabel("Secondary color",{exact:true});
+  const background=shell.getByLabel("Background color",{exact:true});
+  await primary.fill("#ff0000");await secondary.fill("#00ff00");await background.fill("#0000ff");
+  await expect(shell.getByRole("slider",{name:"Primary color R"})).toHaveValue("255");
+  await expect.poll(()=>canvas.evaluate(el=>{
+    const c=el.getContext("2d"),w=el.width,h=el.height,d=c.getImageData(0,0,w,h).data;
+    let count=0;for(let i=0;i<d.length;i+=4)if(d[i]===0&&d[i+1]===0&&d[i+2]===255&&d[i+3]===255)count++;
+    return count/(w*h);
+  })).toBeGreaterThan(0.1);
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(primary).toBeHidden();
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(primary).toHaveValue("#ff0000");
+  await expect(secondary).toHaveValue("#00ff00");
+  await expect(background).toHaveValue("#0000ff");
+});
+test("RGB preset persists and RGB slider updates native picker",async({page})=>{
+  const {shell}=await open(page,"formula");
+  await shell.locator("aside select").filter({has:page.locator('option[value="custom"]')}).selectOption("custom");
+  const primary=shell.getByLabel("Primary color",{exact:true});
+  await primary.fill("#123456");
+  const red=shell.getByRole("slider",{name:"Primary color R"});
+  await red.fill("255");
+  await expect(primary).toHaveValue("#ff3456");
+  await shell.getByLabel("Preset name").fill("RGB E2E");
+  await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();
+  await shell.getByRole("button",{name:"RGB E2E",exact:true}).click();
+  await expect(primary).toHaveValue("#ff3456");
+});

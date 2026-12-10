@@ -18,7 +18,7 @@ export default function NeuralExperiment(){
     <ExperimentShell slug="neural" schema={neuralSchema} factory={factory} toolbar={toolbar} stepLabel={{en:"Train 1 epoch",th:"ฝึก 1 รอบ"}}/>
     <div className="mt-4 space-y-2 text-sm leading-relaxed text-muted-foreground">
       <p>{th?"โครงข่าย 2 อินพุต → ชั้นซ่อน → 1 เอาต์พุต ฝึกด้วย Binary Cross-Entropy และ Backpropagation จริง กด Play เพื่อฝึกต่อเนื่องหรือฝึกทีละรอบ เปลี่ยนชุดข้อมูล จำนวนโหนด Activation Noise หรือ Seed จะเริ่มโมเดลใหม่ ส่วน Learning Rate ปรับระหว่างฝึกได้":"A 2-input → hidden layer → 1-output network trained with real binary cross-entropy and backpropagation. Play trains continuously; Train 1 epoch performs an explicit step. Changing data, hidden units, activation, noise or seed starts a new model; learning rate can change during training."}</p>
-      <p>{th?"จุดวงกลมสีฟ้า = คลาส 1 สี่เหลี่ยมสีอำพัน = คลาส 0 พื้นที่สีคือผลทำนายของโมเดล ความแม่นยำที่แสดงเป็นข้อมูลฝึก ไม่ใช่ชุดทดสอบ Preset เก็บเฉพาะค่าตั้งต้น ไม่เก็บน้ำหนักโมเดล ทุกอย่างประมวลผลใน Browser":"Cyan circles = class 1, amber squares = class 0. Background colors show model predictions. Accuracy is measured on training data, not a held-out set. Presets store settings, not weights. All processing is local."}</p>
+      <p>{th?"จุดวงกลม (สีหลัก) = คลาส 1 สี่เหลี่ยม (สีรอง) = คลาส 0 พื้นที่สีคือผลทำนายของโมเดล ความแม่นยำที่แสดงเป็นข้อมูลฝึก ไม่ใช่ชุดทดสอบ Preset เก็บเฉพาะค่าตั้งต้น ไม่เก็บน้ำหนักโมเดล ทุกอย่างประมวลผลใน Browser":"Circles (primary color) = class 1, squares (secondary color) = class 0. Background colors show model predictions. Accuracy is measured on training data, not a held-out set. Presets store settings, not weights. All processing is local."}</p>
     </div>
   </>;
 }
