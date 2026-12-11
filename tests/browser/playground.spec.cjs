@@ -642,7 +642,10 @@ test("playground toggle labels accept touch or mouse and preserve native keyboar
   expect(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior)).toBe("auto");
   await shell.getByRole("slider",{name:"Body limit",exact:true}).fill("20");
   const toggle=shell.getByRole("checkbox",{name:"Multiply on collision",exact:true});
-  const label=shell.locator("label").filter({has:toggle});
+  // The inner locator must be relative to each candidate label, not to the workspace.
+  const label=shell.locator("label").filter({has:page.getByRole("checkbox",{name:"Multiply on collision",exact:true})});
+  await expect(label).toHaveCount(1);
+  expect(await toggle.evaluate(el=>Array.from(el.labels??[]).some(label=>label.contains(el)))).toBe(true);
   await expect(toggle).not.toBeChecked();
   await label.scrollIntoViewIfNeeded();
   await expect(toggle).toBeInViewport();
