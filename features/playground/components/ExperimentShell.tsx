@@ -147,7 +147,7 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
       {toolbar && <div className={immersive ? "hidden" : "border-b border-border p-3"}>{toolbar}</div>}
       <div className={immersive ? "hidden" : "border-b border-border p-3"}><ExportControls canvasRef={canvasRef} slug={slug} playing={playing&&!reduced} disabled={error} resetToken={resetToken}/></div>
       <div className={immersive ? "h-full w-full min-w-0" : "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_18rem]"}>
-        <div className={immersive ? "relative h-full w-full min-w-0 bg-[#101315]" : `relative min-w-0 bg-[#101315] ${slug==="gravity"?"lg:sticky lg:top-24 lg:self-start":""}`}>
+        <div className={immersive ? "relative h-full w-full min-w-0 bg-[#101315]" : `relative min-w-0 bg-[#101315] ${(slug==="gravity"||slug==="particles")?"lg:sticky lg:top-24 lg:self-start":""}`}>
           <canvas ref={canvasRef} aria-label={th ? "พื้นที่แสดงผลการทดลอง" : "Experiment rendering surface"} role="img" className={`block w-full ${interactive ? "touch-none cursor-crosshair" : ""} ${immersive ? "h-full" : "h-[clamp(15rem,55vw,34rem)]"}`} />
           {error && <div role="alert" className="absolute inset-0 grid place-content-center gap-3 bg-background p-6 text-center">
             <p>{th ? "ไม่สามารถแสดงผลได้" : "Renderer unavailable."}</p>
@@ -156,7 +156,7 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
         </div>
         <aside className={immersive ? "hidden" : "min-w-0 space-y-6 border-t border-border p-4 lg:border-l lg:border-t-0"}>
           {parameterPanel?.(values,patch=>setValues(current=>normalizeValues(schema,{...current,...patch})))}
-          <ControlPanel schema={hiddenParameterIds?schema.filter(field=>!hiddenParameterIds.includes(field.id)):schema} values={values} language={language} grouped={slug==="gravity"} onChange={(field, raw) => setValues((current) => ({ ...current, [field.id]: normalizeValue(field, raw) }))} />
+          <ControlPanel schema={hiddenParameterIds?schema.filter(field=>!hiddenParameterIds.includes(field.id)):schema} values={values} language={language} grouped={slug==="particles"?"particles":slug==="gravity"} onChange={(field, raw) => setValues((current) => ({ ...current, [field.id]: normalizeValue(field, raw) }))} />
           <section className="space-y-3 border-t border-border pt-4">
             <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">{th ? "ค่าตั้งต้นในเครื่อง" : "Local presets"} ({presets.length}/{MAX_PRESETS})</h2>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); save(); }}>

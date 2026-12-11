@@ -6,7 +6,7 @@ import { hexToRgb, rgbToHex } from "../core/colors";
 import type { Parameter, Values } from "../core/parameters";
 
 export default function ControlPanel({ schema, values, onChange, language, grouped=false }: {
-  schema: readonly Parameter[]; values: Values; onChange: (field: Parameter, value: unknown) => void; language: Language; grouped?: boolean;
+  schema: readonly Parameter[]; values: Values; onChange: (field: Parameter, value: unknown) => void; language: Language; grouped?: boolean | "particles";
 }) {
   const prefix = useId();
   const inputClass = "mt-2 w-full min-w-0 border border-border bg-background min-h-11 px-3 py-2 text-base sm:text-sm";
@@ -38,7 +38,12 @@ export default function ControlPanel({ schema, values, onChange, language, group
         {field.kind === "text" && <input id={id} type="text" className={inputClass} maxLength={field.maxLength} value={String(values[field.id])} onChange={(e) => onChange(field, e.currentTarget.value)} />}
       </div>;
     });
-  const groups=[
+  const groups=grouped==="particles"?[
+    {label:{en:"Formation & population",th:"รูปทรงและจำนวน"},ids:"shape dimension count spring damping speed"},
+    {label:{en:"Camera",th:"กล้อง"},ids:"navigationMode cameraProjection cameraYaw cameraPitch cameraZoom cameraPanX cameraPanY autoOrbit orbitSpeed depthAttenuation"},
+    {label:{en:"Interaction tools",th:"เครื่องมือโต้ตอบ"},ids:"interactionTool toolDepth brushAmount mode force radius forceFalloff forceAzimuth forceElevation centralGravity showForcePoints"},
+    {label:{en:"Rendering & RGB",th:"การแสดงผลและ RGB"},ids:"renderBackend renderQuality size trail palette colorPrimary colorSecondary colorBackground"}
+  ]:[
     {label:{en:"Tools",th:"เครื่องมือ"},ids:"tool toolRadius toolStrength wallThickness"},
     {label:{en:"World",th:"โลก"},ids:"boundary worldOrientation gravityDirection wind obstacles gravity restitution friction drag centralAttraction"},
     {label:{en:"Objects",th:"วัตถุ"},ids:"radius limit shape randomSize density rotation spin shapeInheritance"},

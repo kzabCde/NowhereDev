@@ -3,7 +3,7 @@ import { MAX_PARTICLES, CPU_PARTICLE_LIMIT, boundedCount } from "./pool";
 import type { ProjectedParticles } from "./projection";
 
 export type ParticleBackend="webgl2"|"canvas2d";
-export type ParticleStatus={backend:ParticleBackend;requested:number;active:number;limit:number;edited?:boolean};
+export type ParticleStatus={backend:ParticleBackend;requested:number;active:number;limit:number;edited?:boolean;rasterScale?:number};
 export function particleBudget(backend:ParticleBackend,quality:unknown,width:number){
   if(backend==="canvas2d")return CPU_PARTICLE_LIMIT;
   if(quality==="high")return MAX_PARTICLES;
@@ -79,6 +79,7 @@ export function createGpuParticles():GpuParticles|null{
     if(g.getError()!==g.NO_ERROR)throw Error("GPU initialization");
     const maxSize=range[1],staging=new Float32Array(MAX_PARTICLES*4);let firstDraw=true;
     const rgb=(hex:string)=>hexToRgb(hex).map(v=>v/255);
+    let lastPrimary="",lastSecondary="",a:number[]=[],b:number[]=[];
     return {canvas,draw(field,colors,radius,pixelRatio,width,height){
       if(disposed||lost||g.isContextLost())return false;
       try{
@@ -90,7 +91,9 @@ export function createGpuParticles():GpuParticles|null{
         for(let i=0;i<field.count;i++){staging[i*4]=field.x[i];staging[i*4+1]=field.y[i];staging[i*4+2]=field.scale[i];staging[i*4+3]=field.opacity[i];}
         g.bufferSubData(g.ARRAY_BUFFER,0,staging,0,field.count*4);
         g.uniform1f(maxDiameter,maxSize);g.uniform1f(diameter,Math.min(maxSize,Math.max(1,radius*2*pixelRatio)));
-        const a=rgb(colors.primary),b=rgb(colors.custom?colors.secondary:colors.primary);
+        const secondaryColor=colors.custom?colors.secondary:colors.primary;
+        if(lastPrimary!==colors.primary){lastPrimary=colors.primary;a=rgb(lastPrimary);}
+        if(lastSecondary!==secondaryColor){lastSecondary=secondaryColor;b=rgb(lastSecondary);}
         g.uniform3f(primary,a[0],a[1],a[2]);g.uniform3f(secondary,b[0],b[1],b[2]);
         // Premultiplied framebuffer for correct alpha when compositing onto the opaque 2D canvas.
         g.enable(g.BLEND);g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ONE,g.ONE_MINUS_SRC_ALPHA);

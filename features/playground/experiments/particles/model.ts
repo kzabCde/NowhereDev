@@ -2,7 +2,7 @@ import { MAX_PARTICLES, PARTICLE_STEP, MAX_SUBSTEPS, boundedCount, seededRandom,
 import { MAX_BRUSH_BATCH,MAX_ERASE_BATCH } from "./tools";
 import type { Point3 } from "./formation";
 import { MAX_FORCE_POINT_TEXT } from "./forcePoints";
-import { normalizeForce, prepareForce, accumulateForce, limitAcceleration, type ForceType, type ForceConfig, type ForceSource } from "./forces";
+import { normalizeForce, prepareForce, accumulateForce, limitAcceleration, type ForceType, type ForceConfig, type ForceSource, type PreparedForce } from "./forces";
 import { targetPoint3D, rotatedTarget, type Shape, type Dimension } from "./formation";
 export type { Shape, Dimension } from "./formation";
 import type { Parameter } from "../../core/parameters";
@@ -70,6 +70,10 @@ export class ParticleField {
   private accumulator=0;
   private simulationTime=0;
   private readonly acceleration={x:0,y:0,z:0};
+  private sourceRef:readonly ForceSource[]|undefined;
+  private sourceDimension:Dimension|undefined;
+  private prepared:PreparedForce[]=[];
+  private readonly fields:PreparedForce[]=[];
   private readonly phase:Float32Array;
   private readonly grid=new SpatialHash();
   x:Float32Array; y:Float32Array; z:Float32Array; vx:Float32Array; vy:Float32Array; vz:Float32Array;
@@ -211,7 +215,11 @@ export class ParticleField {
     const spring=clamp(settings.spring,0,20,8),damping=clamp(settings.damping,0,10,4),force=clamp(settings.force,0,3,1.5),radius=clamp(settings.radius,0.05,0.5,0.2);
     const angle=Number.isFinite(settings.rotation)?settings.rotation:0,c=Math.cos(angle),s=Math.sin(angle);
     const drag=Math.exp(-damping*PARTICLE_STEP),h=PARTICLE_STEP;
-    const fields=(settings.forcePoints??[]).slice(0,8).map(p=>prepareForce(p,dimension)).filter(p=>p.strength>0);
+    if(this.sourceRef!==settings.forcePoints||this.sourceDimension!==dimension){
+      this.sourceRef=settings.forcePoints;this.sourceDimension=dimension;
+      this.prepared=(settings.forcePoints??[]).slice(0,8).map(p=>prepareForce(p,dimension)).filter(p=>p.strength>0);
+    }
+    const fields=this.fields;fields.length=0;for(const p of this.prepared)fields.push(p);
     const central=clamp(settings.centralGravity??0,0,3,0);
     if(central>0)fields.push(prepareForce({type:"gravity",strength:central,radius:1,falloff:"smooth",azimuth:0,elevation:0,x:0.5,y:0.5,z:0.5},dimension));
     if(pointer?.active&&Number.isFinite(pointer.x)&&Number.isFinite(pointer.y)){
