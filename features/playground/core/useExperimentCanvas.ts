@@ -62,7 +62,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
         const delta = animate ? frameDelta(previous, now) : 0;
         elapsed += delta;
         previous = animate ? now : null;
-        if (animate || dirty) renderer.draw({ width: size.width, height: size.height, pixelRatio: size.pixelRatio, elapsed, delta, values: latest.current.values, manualStep, immersive: latest.current.immersive });
+        if (animate || dirty) renderer.draw({ width: size.width, height: size.height, pixelRatio: size.pixelRatio, elapsed, delta, values: latest.current.values, manualStep, immersive: latest.current.immersive, updateValues: patch=>{latest.current={...latest.current,values:{...latest.current.values,...patch}};navigationChange.current?.(patch);} });
         manualStep = false;
         dirty = false;
         if (animate) raf = requestAnimationFrame(tick);

@@ -17,12 +17,14 @@ export function projectPoint(p:Point3,dimension:Dimension,width:number,height:nu
   return {x:0.5+(rx*perspective*camera.zoom+camera.panX)*sx,y:0.5+(ry*perspective*camera.zoom+camera.panY)*sy,
     scale:camera.zoom*(camera.attenuation?perspective:1),depth,opacity:camera.attenuation?Math.max(0.4,Math.min(1,0.78+depth*0.35)):1};
 }
-// Inverse projection on the current camera's center plane (depth zero).
-export function screenToWorld(x:number,y:number,dimension:Dimension,width:number,height:number,camera:Camera=DEFAULT_CAMERA):Point3{
+// Ray-plane intersection at a selected camera-space depth; zero preserves legacy behavior.
+export function screenToWorld(x:number,y:number,dimension:Dimension,width:number,height:number,camera:Camera=DEFAULT_CAMERA,depth=0):Point3{
   if(dimension==="2d")return {x,y,z:0.5};
   const {c,s,ct,st,sx,sy}=basis(camera,width,height);
-  const rx=((x-0.5)/sx-camera.panX)/camera.zoom,ry=((y-0.5)/sy-camera.panY)/camera.zoom;
-  const wy=ry*ct,rz=-ry*st;
+  const d=Number.isFinite(depth)?Math.max(-1,Math.min(1,depth)):0;
+  const perspective=camera.projection==="perspective"?DISTANCE/Math.max(0.8,DISTANCE-d):1;
+  const rx=((x-0.5)/sx-camera.panX)/(camera.zoom*perspective),ry=((y-0.5)/sy-camera.panY)/(camera.zoom*perspective);
+  const wy=ry*ct+d*st,rz=-ry*st+d*ct;
   return {x:0.5+rx*c+rz*s,y:0.5+wy,z:0.5-rx*s+rz*c};
 }
 export class ProjectedParticles {

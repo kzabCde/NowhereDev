@@ -1,10 +1,11 @@
 import { paletteFor, alpha } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { ParticleField, type ParticleSettings, type Shape, type Dimension } from "./model";
-import { cameraFromValues, cameraGesture, cameraNavigationEnabled, wrapYaw } from "./camera";
+import { cameraFromValues, cameraGesture, cameraNavigationEnabled, wrapYaw, type Camera } from "./camera";
 import { forceFromValues } from "./forces";
-import { parseForcePoints, type ForcePoint } from "./forcePoints";
-import { ProjectedParticles, screenToWorld, projectPoint } from "./projection";
+import { selectedTool,worldPoint,beginPointGesture,finishPointGesture,type PointGesture } from "./tools";
+import { parseForcePoints, serializeForcePoints, type ForcePoint } from "./forcePoints";
+import { ProjectedParticles, projectPoint } from "./projection";
 import { createGpuParticles, particleCount, type GpuParticles, type ParticleStatus } from "./gpu";
 export function createParticleRenderer(report?:(status:ParticleStatus)=>void):RendererFactory{return canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
@@ -12,50 +13,83 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
   let initialized=false,dimension:Dimension="2d";
   let shape:Shape="sphere",pointer:PointerSample|undefined,rotation=0,clear=true,lastBackground="",lastStatus="",gpu:GpuParticles|null=null,tried=false;
   let pending:PointerSample[]=[];
+  let lastTool="force",lastBudget="",editedPopulation=false,gestureActive=false,lastStroke:PointerSample|undefined,pointGesture:PointGesture|undefined,pointCamera:Camera|undefined;
+  const cancelGesture=()=>{pending=[];pointer=undefined;gestureActive=false;lastStroke=undefined;pointGesture=undefined;pointCamera=undefined;};
   let pointText:unknown,points:ForcePoint[]=[],activePoints:ForcePoint[]=[];
   let orbit=0,lastYaw:unknown,lastAuto=false,lastNavigation="force";
   function status(s:ParticleStatus){
-    const key=[s.backend,s.requested,s.active,s.limit].join("/");
+    const key=[s.backend,s.requested,s.active,s.limit,s.edited].join("/");
     if(key===lastStatus)return;lastStatus=key;
     if(canvas.dataset){canvas.dataset.particleBackend=s.backend;canvas.dataset.particleCount=String(s.active);canvas.dataset.particleLimit=String(s.limit);}
     report?.(s);
   }
   return {
-    navigation:{enabled:cameraNavigationEnabled,apply(gesture,values){const patch=cameraGesture(values,gesture,orbit);orbit=0;pending=[];pointer=undefined;clear=true;return patch;}},
-    pointer(sample){pointer=sample;if(sample.active){if(pending.length>=16)pending.shift();pending.push(sample);}},
-    cancelInteraction(){pending=[];pointer=undefined;},
+    navigation:{enabled:cameraNavigationEnabled,apply(gesture,values){const patch=cameraGesture(values,gesture,orbit);orbit=0;cancelGesture();clear=true;return patch;}},
+    pointer(sample){pointer=sample;if(pending.length>=32)pending.splice(1,1);pending.push(sample);},
+    cancelInteraction(){cancelGesture();},
     resize(){clear=true;},
-    draw({width,height,pixelRatio,delta,values,manualStep,immersive}){
+    draw({width,height,pixelRatio,delta,values,manualStep,immersive,updateValues}){
       const nextShape=values.shape as Shape,nextDimension:Dimension=values.dimension==="3d"?"3d":"2d";
       if(values.renderBackend!=="canvas"&&!tried){tried=true;gpu=createGpuParticles();}
       let info=particleCount(Number(values.count),gpu&&values.renderBackend!=="canvas"?"webgl2":"canvas2d",values.renderQuality,width);
-      if(field.count!==info.active){field.resize(info.active,nextShape,rotation,nextDimension);clear=true;}
+      const budgetKey=[info.requested,info.limit].join("/");
+      if(lastBudget!==budgetKey){lastBudget=budgetKey;editedPopulation=false;field.resize(info.active,nextShape,rotation,nextDimension);clear=true;}
       if(!initialized){field.snap(nextShape,rotation,nextDimension);initialized=true;}
       if(shape!==nextShape||dimension!==nextDimension){shape=nextShape;dimension=nextDimension;clear=true;}
       if(canvas.dataset){canvas.dataset.particleDimension=dimension;canvas.dataset.particleFormation=shape;}
       const dt=manualStep?1/120:delta;
       const navigating=cameraNavigationEnabled(values),navigation=navigating?String(values.navigationMode):"force";
-      if(lastNavigation!==navigation){pending=[];pointer=undefined;lastNavigation=navigation;}
-      if(navigating){pending=[];pointer=undefined;}
+      const tool=selectedTool(values.interactionTool);
+      if(lastNavigation!==navigation||lastTool!==tool){cancelGesture();lastNavigation=navigation;lastTool=tool;}
+      if(navigating)cancelGesture();
       if(lastYaw!==values.cameraYaw||lastAuto!== (values.autoOrbit===true)){orbit=0;lastYaw=values.cameraYaw;lastAuto=values.autoOrbit===true;}
-      if(dimension==="3d"&&lastAuto&&dt>0)orbit=wrapYaw(orbit+Math.max(-60,Math.min(60,Number(values.orbitSpeed??12)||0))*dt);
+      if(dimension==="3d"&&lastAuto&&dt>0&&!pointGesture)orbit=wrapYaw(orbit+Math.max(-60,Math.min(60,Number(values.orbitSpeed??12)||0))*dt);
       const camera=cameraFromValues(values,orbit);
       if(canvas.dataset){canvas.dataset.cameraYaw=String(camera.yaw);canvas.dataset.cameraPitch=String(camera.pitch);canvas.dataset.cameraZoom=String(camera.zoom);canvas.dataset.cameraProjection=camera.projection;canvas.dataset.cameraPanX=String(camera.panX);canvas.dataset.cameraPanY=String(camera.panY);}
-      const worldPointer=(sample:PointerSample)=>({...sample,...screenToWorld(sample.x,sample.y,dimension,width,height,camera)});
+      const worldPointer=(sample:PointerSample)=>({...sample,...worldPoint(sample.x,sample.y,dimension,width,height,camera,Number(values.toolDepth??0))});
       rotation=(rotation+dt*Number(values.speed))%(Math.PI*2);
       if(pointText!==values.forcePoints){pointText=values.forcePoints;points=parseForcePoints(pointText);activePoints=points.filter(p=>p.enabled&&p.strength>0);clear=true;}
-      if(canvas.dataset){canvas.dataset.forcePointCount=String(points.length);canvas.dataset.activeForcePointCount=String(activePoints.length);canvas.dataset.forcePointMarkers=String(!immersive&&values.showForcePoints!==false?points.length:0);}
       const forceConfig=forceFromValues(values);
       const settings:ParticleSettings={shape,dimension,forceConfig,forcePoints:activePoints,centralGravity:Number(values.centralGravity??0),spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:forceConfig.type,rotation};
-      if(pending.length){for(const sample of pending)field.impulse(worldPointer(sample),settings);if(dt===0)field.step(1/60,settings);pending=[];}
-      if(dt>0)field.step(dt,settings,pointer?worldPointer(pointer):undefined);
+      let kicked=false,strokeApplied=false;
+      const strokeSample=([...pending].reverse().find(s=>s.active));
+      for(const sample of pending){
+        if(sample.cancelled){gestureActive=false;lastStroke=undefined;pointGesture=undefined;pointCamera=undefined;continue;}
+        if(!sample.active){
+          if(gestureActive&&tool==="force-point"&&pointGesture&&pointCamera){
+            const next=finishPointGesture(points,pointGesture,sample.x,sample.y,dimension,width,height,pointCamera,forceConfig);
+            const text=serializeForcePoints(next);
+            if(text!==serializeForcePoints(points)){points=next;pointText=text;activePoints=points.filter(p=>p.enabled&&p.strength>0);updateValues?.({forcePoints:text});clear=true;}
+          }
+          gestureActive=false;lastStroke=undefined;pointGesture=undefined;pointCamera=undefined;continue;
+        }
+        const p=worldPointer(sample),start=!gestureActive;
+        if(start){gestureActive=true;lastStroke=undefined;}
+        const moved=!lastStroke||Math.hypot((sample.x-lastStroke.x)*width,(sample.y-lastStroke.y)*height)>=2;
+        if(tool==="force"){field.impulse(p,settings);kicked=true;}
+        else if(tool==="explosion"&&start){field.explode(p,settings.radius,settings.force,dimension);kicked=true;}
+        else if(tool==="freeze"&&start){field.freezeAt(p,settings.radius,dimension);clear=true;}
+        else if(tool==="rebuild"&&start){field.snap(shape,rotation,dimension);clear=true;}
+        else if(tool==="force-point"&&start){pointCamera=camera;pointGesture=beginPointGesture(points,sample.x,sample.y,dimension,width,height,camera,Number(values.toolDepth??0));}
+        else if(!strokeApplied&&moved&&(tool==="brush"||tool==="erase"||tool==="distort")&&(sample===strokeSample||start&&tool==="distort")){
+          if(tool==="brush")editedPopulation=field.brush(p,settings.radius,Number(values.brushAmount??64),info.limit,shape,rotation,dimension)>0||editedPopulation;
+          else if(tool==="erase")editedPopulation=field.erase(p,settings.radius,dimension)>0||editedPopulation;
+          else if(lastStroke){const previous=worldPointer(lastStroke);field.distort(previous,{x:p.x-previous.x,y:p.y-previous.y,z:p.z-previous.z},settings.radius,settings.force,dimension);}
+          lastStroke=sample;strokeApplied=tool!=="distort"||!start;clear=true;
+        }
+      }
+      pending=[];
+      settings.forcePoints=activePoints;
+      if(kicked&&dt===0)field.step(1/60,settings);
+      if(dt>0)field.step(dt,settings,tool==="force"&&pointer?.active?worldPointer(pointer):undefined);
+      if(canvas.dataset){canvas.dataset.forcePointCount=String(points.length);canvas.dataset.activeForcePointCount=String(activePoints.length);canvas.dataset.forcePointMarkers=String(!immersive&&values.showForcePoints!==false?points.length:0);canvas.dataset.frozenParticles=String(field.frozenCount);canvas.dataset.particleTool=tool;}
       const colors=paletteFor("particles",values),r=Number(values.size);
       if(lastBackground!==colors.background){clear=true;lastBackground=colors.background;}
       projected.update(field,dimension,width,height,camera);
       if(info.backend==="webgl2"&&gpu&&!gpu.draw(projected,colors,r,pixelRatio,canvas.width,canvas.height)){
-        gpu.dispose();gpu=null;info=particleCount(Number(values.count),"canvas2d",values.renderQuality,width);field.resize(info.active,shape,rotation,dimension);projected.update(field,dimension,width,height,camera);clear=true;
+        gpu.dispose();gpu=null;info=particleCount(Number(values.count),"canvas2d",values.renderQuality,width);lastBudget=[info.requested,info.limit].join("/");field.resize(Math.min(field.count,info.limit),shape,rotation,dimension);projected.update(field,dimension,width,height,camera);clear=true;
       }
-      status(info);
+      status({...info,active:field.count,edited:editedPopulation});
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
       ctx.fillStyle=values.trail&&dt>0&&!clear?alpha(colors.background,0.18):colors.background;ctx.fillRect(0,0,width,height);clear=false;
       if(info.backend==="webgl2"&&gpu){ctx.drawImage(gpu.canvas,0,0,width,height);}
@@ -82,9 +116,9 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
           ctx.setLineDash([]);ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.font="10px monospace";ctx.fillText("F"+p.id,x+7,y-7);ctx.restore();
         }
       }
-      if(pointer?.active){ctx.strokeStyle=colors.custom?alpha(colors.secondary,0.6):"rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:width),settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:height),0,0,Math.PI*2);ctx.stroke();}
+      if(!immersive&&pointer?.active&&tool!=="rebuild"){ctx.strokeStyle=colors.custom?alpha(colors.secondary,0.6):"rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:width),settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:height),0,0,Math.PI*2);ctx.stroke();}
     },
-    dispose(){pending=[];pointer=undefined;gpu?.dispose();gpu=null;},
+    dispose(){cancelGesture();gpu?.dispose();gpu=null;},
   };
 };}
 export const particleRenderer=createParticleRenderer();

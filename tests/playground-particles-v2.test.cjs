@@ -246,3 +246,61 @@ test("P06 renderer uses persisted points, excludes disabled fields and hides mar
     r.draw({...frame,values:{...frame.values,forcePoints:"[]"}});assert.equal(canvas.dataset.forcePointCount,"0");
   }finally{r.dispose();}
 });
+
+const {beginPointGesture,finishPointGesture,worldPoint,MAX_BRUSH_BATCH,MAX_ERASE_BATCH}=load(root+"/tools.ts");
+test("P07 brush appends real particles, caps capacity and retains pooled prefix",()=>{
+  const f=new ParticleField(1000,"sphere",1,"3d"),x=f.x.slice(),buf=f.x.buffer;
+  assert.equal(f.brush({x:0.5,y:0.5,z:0.7},0.2,999,1100,"sphere",0,"3d"),100);
+  assert.equal(f.count,1100);assert.equal(f.x.buffer,buf);assert.deepEqual(f.x.slice(0,1000),x);
+  assert.ok(f.z.slice(1000).every(z=>z>0.6&&z<0.8));
+  assert.equal(f.brush({x:0.5,y:0.5,z:0.5},0.2,128,1100,"sphere",0,"3d"),0);
+  assert.equal(f.brush({x:NaN,y:0.5,z:0.5},0.2,64,30000,"sphere",0,"3d"),0);
+  assert.equal(MAX_BRUSH_BATCH,128);
+});
+test("P07 erase compacts real XYZ/velocity data, preserves pool and never drops below one",()=>{
+  const f=new ParticleField(300,"sphere",1,"3d"),buffer=f.x.buffer;
+  for(let i=0;i<300;i++){f.x[i]=i<290?0.5:0.9;f.y[i]=0.5;f.z[i]=0.5;f.vx[i]=i/300;}
+  assert.equal(f.erase({x:0.5,y:0.5,z:0.5},0.1,"3d"),MAX_ERASE_BATCH);
+  assert.equal(f.count,44);assert.equal(f.x.buffer,buffer);assert.ok(Math.abs(f.vx[0]-256/300)<1e-6);
+  f.erase({x:0.5,y:0.5,z:0.5},1,"3d");assert.equal(f.count,1);
+});
+test("P07 freeze blocks simulation and impulses, thaw and rebuild restore motion",()=>{
+  const f=new ParticleField(100,"sphere",1,"3d"),p={x:0.5,y:0.5,z:0.5},s={...settings,dimension:"3d",shape:"cube",centralGravity:3};
+  f.freezeAt(p,1,"3d");assert.equal(f.frozenCount,100);const z=f.z.slice(),x=f.x.slice();
+  f.explode(p,1,3,"3d");f.step(0.05,s);assert.deepEqual(f.x,x);assert.deepEqual(f.z,z);assert.ok(f.vz.every(v=>v===0));
+  f.freezeAt(p,1,"3d");assert.equal(f.frozenCount,0);f.explode(p,1,3,"3d");assert.ok(f.vz.some(v=>Math.abs(v)>0.1));
+  f.freezeAt(p,1,"3d");f.resize(50,"sphere",0,"3d");assert.equal(f.frozenCount,50);
+  f.snap("cube",0,"3d");assert.equal(f.frozenCount,0);assert.ok(f.vx.every(v=>v===0));
+});
+test("P07 explosion and distortion affect XYZ locally without moving frozen particles",()=>{
+  const f=new ParticleField(3,"sphere",1,"3d");
+  f.x.set([0.6,0.6,0.9]);f.y.set([0.5,0.5,0.9]);f.z.set([0.6,0.8,0.9]);
+  const p={x:0.5,y:0.5,z:0.5};f.explode(p,0.25,2,"3d");
+  assert.ok(f.vx[0]>0&&f.vz[0]>0);assert.equal(f.vx[1],0);assert.equal(f.vx[2],0);
+  f.distort(p,{x:0.05,y:0,z:0.05},0.25,2,"3d");assert.ok(f.x[0]>0.6&&f.z[0]>0.6);assert.ok(Math.abs(f.z[1]-0.8)<1e-6);
+});
+test("P07 ray-plane inverse works at nonzero depth; marker drag preserves camera depth and slot",()=>{
+  const camera={...DEFAULT_CAMERA,yaw:45,pitch:30,zoom:1.3,panX:0.1},p=worldPoint(0.6,0.4,"3d",640,480,camera,0.2),q=projectPoint(p,"3d",640,480,camera);
+  assert.ok(Math.abs(q.x-0.6)<1e-8&&Math.abs(q.y-0.4)<1e-8&&Math.abs(q.depth-0.2)<1e-8);
+  const points=addForcePoint([],source,p),g=beginPointGesture(points,q.x,q.y,"3d",640,480,camera,0);
+  assert.equal(g.id,1);const next=finishPointGesture(points,g,q.x+0.05,q.y+0.04,"3d",640,480,camera,source);
+  assert.equal(next.length,1);assert.equal(next[0].id,1);assert.ok(Math.abs(projectPoint(next[0],"3d",640,480,camera).depth-q.depth)<1e-8);
+  const empty=beginPointGesture([],0.5,0.5,"3d",640,480,camera,0);assert.equal(finishPointGesture([],empty,0.5,0.5,"3d",640,480,camera,source).length,1);
+});
+test("P07 actual renderer edits population, commits point only on release and cancels pending gesture",()=>{
+  const {particleRenderer}=load(root+"/renderer.ts"),ctx=new Proxy({}, {set(t,k,v){t[k]=v;return true;},get(t,k){return t[k]??(()=>{});}});
+  const canvas={getContext:()=>ctx,width:320,height:320,dataset:{}},r=particleRenderer(canvas);
+  const values={shape:"sphere",count:1000,dimension:"2d",renderBackend:"canvas",speed:0,spring:8,damping:4,force:1,radius:0.5,size:1,interactionTool:"brush",brushAmount:64,forcePoints:"[]"};
+  const frame={width:320,height:320,pixelRatio:1,delta:0,elapsed:0,values,updateValues:patch=>Object.assign(values,patch)};
+  const tap=(x=0.5,y=0.5)=>{r.pointer({x,y,dx:0,dy:0,active:true});r.pointer({x,y,dx:0,dy:0,active:false});r.draw(frame);};
+  try{
+    r.draw(frame);tap();assert.equal(canvas.dataset.particleCount,"1064");r.draw(frame);assert.equal(canvas.dataset.particleCount,"1064");
+    values.interactionTool="erase";r.draw(frame);tap();assert.ok(Number(canvas.dataset.particleCount)<1064);
+    values.interactionTool="force-point";r.draw(frame);
+    r.pointer({x:0.5,y:0.5,dx:0,dy:0,active:true});r.draw(frame);assert.equal(canvas.dataset.forcePointCount,"0");
+    r.cancelInteraction();r.draw(frame);assert.equal(values.forcePoints,"[]");
+    tap();assert.equal(parseForcePoints(values.forcePoints).length,1);
+    r.pointer({x:0.5,y:0.5,dx:0,dy:0,active:true});r.pointer({x:0.7,y:0.6,dx:0.2,dy:0.1,active:true});r.pointer({x:0.7,y:0.6,dx:0,dy:0,active:false});r.draw(frame);
+    assert.equal(parseForcePoints(values.forcePoints).length,1);assert.equal(parseForcePoints(values.forcePoints)[0].x,0.7);
+  }finally{r.dispose();}
+});

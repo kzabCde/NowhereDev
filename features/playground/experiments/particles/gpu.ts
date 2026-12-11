@@ -3,7 +3,7 @@ import { MAX_PARTICLES, CPU_PARTICLE_LIMIT, boundedCount } from "./pool";
 import type { ProjectedParticles } from "./projection";
 
 export type ParticleBackend="webgl2"|"canvas2d";
-export type ParticleStatus={backend:ParticleBackend;requested:number;active:number;limit:number};
+export type ParticleStatus={backend:ParticleBackend;requested:number;active:number;limit:number;edited?:boolean};
 export function particleBudget(backend:ParticleBackend,quality:unknown,width:number){
   if(backend==="canvas2d")return CPU_PARTICLE_LIMIT;
   if(quality==="high")return MAX_PARTICLES;

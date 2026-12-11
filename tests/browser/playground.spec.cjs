@@ -532,3 +532,42 @@ test("P06 eight-point limit and fullscreen hides editor and markers, not forces"
   await expect(canvas).toHaveAttribute("data-force-point-markers","8");
   await noOverflow(page);
 });
+
+test("P07 brush, erase, freeze and rebuild modify the existing canvas without resetting it",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  const tool=shell.getByLabel("Interaction tool",{exact:true}),center=shell.getByRole("button",{name:"Interact at center"});
+  await canvas.evaluate(el=>el.dataset.identity="particle-p07");
+  await tool.selectOption("brush");await expect(canvas).toHaveAttribute("data-particle-tool","brush");await center.click();
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  await tool.selectOption("erase");await expect(canvas).toHaveAttribute("data-particle-tool","erase");await center.click();
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-particle-count"))).toBeLessThan(1064);
+  await shell.getByRole("slider",{name:"Influence radius",exact:true}).fill("0.5");
+  await tool.selectOption("freeze");await expect(canvas).toHaveAttribute("data-particle-tool","freeze");await center.click();
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-frozen-particles"))).toBeGreaterThan(0);
+  await tool.selectOption("rebuild");await expect(canvas).toHaveAttribute("data-particle-tool","rebuild");await center.click();
+  await expect(canvas).toHaveAttribute("data-frozen-particles","0");
+  await expect(canvas).toHaveAttribute("data-identity","particle-p07");
+});
+test("P07 on-canvas force point placement, drag, cancel and preset synchronization",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Interaction tool",{exact:true}).selectOption("force-point");
+  await expect(canvas).toHaveAttribute("data-particle-tool","force-point");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-force-point-count","1");
+  await expect(shell.getByTestId("force-point-count")).toHaveText("1/8");
+  const x=shell.getByRole("slider",{name:"Point X",exact:true}),before=Number(await x.inputValue());
+  await canvas.scrollIntoViewIfNeeded();const b=await canvas.boundingBox(),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const send=(kind,id,xx,yy)=>canvas.dispatchEvent(kind,{pointerId:id,pointerType:"touch",button:0,clientX:xx,clientY:yy,bubbles:true});
+  await send("pointerdown",81,cx,cy);await send("pointermove",81,cx+35,cy);await send("pointerup",81,cx+35,cy);
+  await expect.poll(async()=>Number(await x.inputValue())).toBeGreaterThan(before);
+  await expect(canvas).toHaveAttribute("data-force-point-count","1");
+  await send("pointerdown",82,cx-50,cy-50);await send("pointercancel",82,cx-50,cy-50);
+  await expect(canvas).toHaveAttribute("data-force-point-count","1");
+  await shell.getByLabel("Preset name").fill("P07 canvas force");await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();const ws=page.getByTestId("experiment-workspace");
+  await ws.getByRole("button",{name:"P07 canvas force",exact:true}).click();
+  await expect(ws.locator("canvas")).toHaveAttribute("data-force-point-count","1");
+  await expect.poll(async()=>Number(await ws.getByRole("slider",{name:"Point X",exact:true}).inputValue())).toBeGreaterThan(before);
+});
