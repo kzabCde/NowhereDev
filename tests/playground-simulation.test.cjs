@@ -86,6 +86,6 @@ test("particle maximum count remains bounded during repeated interaction",()=>{
 });
 test("M05 schemas stay bounded and the first four modules are ready",()=>{
   assert.equal(normalizeValues(fluidSchema,{resolution:"1024"}).resolution,"48");
-  assert.equal(normalizeValues(particleSchema,{count:999999}).count,5000);
+  assert.equal(normalizeValues(particleSchema,{count:999999}).count,30000);
   for(const slug of ["formula","typography","fluid","particles"])assert.equal(experiments.find(e=>e.slug===slug).status,"ready");
 });

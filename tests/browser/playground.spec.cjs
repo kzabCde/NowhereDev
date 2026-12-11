@@ -372,3 +372,38 @@ test("G08 gravity grouped controls, clean immersive canvas and PNG export",async
   await expect(shell.getByRole("link",{name:"Download export"})).toBeVisible();
   await noOverflow(page);
 });
+
+test("P02 particle high-density backend respects capacity and exports actual PNG",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("high");
+  await shell.getByRole("slider",{name:"Particles",exact:true}).fill("30000");
+  await expect.poll(()=>canvas.getAttribute("data-particle-backend")).toMatch(/^(webgl2|canvas2d)$/);
+  const backend=await canvas.getAttribute("data-particle-backend");
+  await expect(canvas).toHaveAttribute("data-particle-count",backend==="webgl2"?"30000":"5000");
+  await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
+  const link=shell.getByRole("link",{name:"Download export"});
+  await expect(link).toBeVisible();
+  const data=await link.evaluate(async el=>{
+    const blob=await(await fetch(el.href)).blob(),bitmap=await createImageBitmap(blob);
+    const c=document.createElement("canvas");c.width=bitmap.width;c.height=bitmap.height;
+    const ctx=c.getContext("2d");ctx.drawImage(bitmap,0,0);bitmap.close();
+    const d=ctx.getImageData(0,0,c.width,c.height).data;let nonBackground=0;
+    for(let i=0;i<d.length;i+=4)if(d[i]>100&&d[i+1]>100&&d[i+2]>100)nonBackground++;
+    return {type:blob.type,size:blob.size,nonBackground};
+  });
+  expect(data.type).toBe("image/png");expect(data.size).toBeGreaterThan(100);expect(data.nonBackground).toBeGreaterThan(10);
+  await canvas.evaluate(el=>el.dataset.identity="particle-v2");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  await expect(canvas).toHaveAttribute("data-particle-backend","canvas2d");
+  await expect(canvas).toHaveAttribute("data-particle-count","5000");
+  await expect(canvas).toHaveAttribute("data-identity","particle-v2");
+});
+test("P02 forced WebGL2 failure retains RGB canvas fallback",async({page})=>{
+  await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type==="webgl2"?null:original.call(this,type,...args);};});
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("high");
+  await shell.getByRole("slider",{name:"Particles",exact:true}).fill("30000");
+  await expect(canvas).toHaveAttribute("data-particle-backend","canvas2d");
+  await expect(canvas).toHaveAttribute("data-particle-count","5000");
+  await expect(shell.getByTestId("particle-render-status")).toContainText("limited by backend and quality");
+});

@@ -45,3 +45,23 @@ test("P01 30000 particles remain finite under maximum input and invalid settings
   for(const a of [f.x,f.y])assert.ok(a.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
   for(const a of [f.vx,f.vy])assert.ok(a.every(v=>Number.isFinite(v)&&Math.abs(v)<=2));
 });
+
+const {particleBudget,particleCount,createGpuParticles}=load(root+"/gpu.ts");
+test("P02 renderer budgets clamp actual count and preserve requested count",()=>{
+  assert.equal(particleBudget("canvas2d","high",1000),5000);
+  assert.equal(particleBudget("webgl2","auto",320),5000);
+  assert.equal(particleBudget("webgl2","auto",1024),15000);
+  assert.equal(particleBudget("webgl2","high",320),30000);
+  assert.deepEqual(particleCount(30000,"canvas2d","high",320),{backend:"canvas2d",requested:30000,active:5000,limit:5000});
+  assert.equal(particleCount(100000,"webgl2","high",1000).active,30000);
+});
+test("P02 missing browser GPU capability returns explicit fallback",()=>{assert.equal(createGpuParticles(),null);});
+test("P02 renderer fallback reports cap and retains same presentation canvas",()=>{
+  const {particleRenderer}=load(root+"/renderer.ts");
+  const ctx=new Proxy({}, {set(t,k,v){t[k]=v;return true;},get(t,k){return t[k]??(()=>{});}});
+  const canvas={getContext:()=>ctx,width:320,height:320,dataset:{}};
+  const r=particleRenderer(canvas);
+  try{r.draw({width:320,height:320,pixelRatio:1,delta:0,elapsed:0,values:{shape:"sphere",count:30000,renderQuality:"high",renderBackend:"auto",speed:0,spring:8,damping:4,force:1,radius:0.2,size:1}});
+    assert.equal(canvas.dataset.particleBackend,"canvas2d");assert.equal(canvas.dataset.particleCount,"5000");
+  }finally{r.dispose();}
+});
