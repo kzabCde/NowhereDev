@@ -13,7 +13,7 @@ import { withPalette } from "../core/colors";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset, scenarios, parameterActions }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void; scenarios?: readonly {id:string;label:LocalizedText;values:Values}[]; parameterActions?:readonly {id:string;label:LocalizedText;values:Values}[] }) {
+export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset, scenarios, parameterActions, parameterPanel, hiddenParameterIds }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void; scenarios?: readonly {id:string;label:LocalizedText;values:Values}[]; parameterActions?:readonly {id:string;label:LocalizedText;values:Values}[]; parameterPanel?:(values:Values,update:(patch:Values)=>void)=>ReactNode; hiddenParameterIds?:readonly string[] }) {
   const { language } = useLanguage();
   const th = language === "th";
   const schema = useMemo(() => withPalette(baseSchema, slug), [baseSchema, slug]);
@@ -155,7 +155,8 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
           </div>}
         </div>
         <aside className={immersive ? "hidden" : "min-w-0 space-y-6 border-t border-border p-4 lg:border-l lg:border-t-0"}>
-          <ControlPanel schema={schema} values={values} language={language} grouped={slug==="gravity"} onChange={(field, raw) => setValues((current) => ({ ...current, [field.id]: normalizeValue(field, raw) }))} />
+          {parameterPanel?.(values,patch=>setValues(current=>normalizeValues(schema,{...current,...patch})))}
+          <ControlPanel schema={hiddenParameterIds?schema.filter(field=>!hiddenParameterIds.includes(field.id)):schema} values={values} language={language} grouped={slug==="gravity"} onChange={(field, raw) => setValues((current) => ({ ...current, [field.id]: normalizeValue(field, raw) }))} />
           <section className="space-y-3 border-t border-border pt-4">
             <h2 className="font-mono text-xs uppercase tracking-widest text-muted-foreground">{th ? "ค่าตั้งต้นในเครื่อง" : "Local presets"} ({presets.length}/{MAX_PRESETS})</h2>
             <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); save(); }}>

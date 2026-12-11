@@ -1,4 +1,5 @@
 import { MAX_PARTICLES, PARTICLE_STEP, MAX_SUBSTEPS, boundedCount, seededRandom, SpatialHash } from "./pool";
+import { MAX_FORCE_POINT_TEXT } from "./forcePoints";
 import { normalizeForce, prepareForce, accumulateForce, limitAcceleration, type ForceType, type ForceConfig, type ForceSource } from "./forces";
 import { targetPoint3D, rotatedTarget, type Shape, type Dimension } from "./formation";
 export type { Shape, Dimension } from "./formation";
@@ -27,6 +28,8 @@ export const particleSchema:readonly Parameter[]=[
   {id:"forceFalloff",kind:"select",label:{en:"Force falloff",th:"รูปแบบการลดแรง"},initial:"linear",options:[option("linear","Linear","เชิงเส้น"),option("smooth","Smooth","นุ่มนวล"),option("quadratic","Quadratic","กำลังสอง"),option("constant","Constant","คงที่")]},
   {id:"forceAzimuth",kind:"range",label:{en:"Force azimuth (°)",th:"มุมทิศแรง (°)"},min:0,max:360,step:5,initial:0},
   {id:"forceElevation",kind:"range",label:{en:"Force elevation (°)",th:"มุมยกแรง (°)"},min:-90,max:90,step:5,initial:0},
+  {id:"forcePoints",kind:"text",label:{en:"Force point data",th:"ข้อมูลสนามแรง"},maxLength:MAX_FORCE_POINT_TEXT,initial:"[]"},
+  {id:"showForcePoints",kind:"toggle",label:{en:"Show force points",th:"แสดงสนามแรง"},initial:true},
   {id:"centralGravity",kind:"range",label:{en:"Central gravity",th:"แรงโน้มถ่วงศูนย์กลาง"},min:0,max:3,step:0.1,initial:0},
   {id:"spring",kind:"range",label:{en:"Shape cohesion",th:"แรงคืนรูป"},min:0,max:20,step:1,initial:8},
   {id:"damping",kind:"range",label:{en:"Damping",th:"แรงหน่วง"},min:1,max:10,step:0.5,initial:4},

@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import { useLanguage } from "@/components/providers/LanguageProvider";
 import ExperimentShell from "../../components/ExperimentShell";
+import ForcePointPanel from "./ForcePointPanel";
 import { CAMERA_DEFAULTS } from "./camera";
 import { particleSchema } from "./model";
 import type { ParticleStatus } from "./gpu";
@@ -13,7 +14,7 @@ export default function ParticleExperiment(){
   const th=language==="th";
   const toolbar=<p aria-live="polite" className="text-sm text-muted-foreground" data-testid="particle-render-status">{status?`${status.backend==="webgl2"?"WebGL2":"Canvas 2D"} · ${status.active.toLocaleString()} / ${status.requested.toLocaleString()} ${th?"อนุภาค":"particles"} · ${th?"เพดาน":"limit"} ${status.limit.toLocaleString()}`:th?"กำลังเตรียมระบบแสดงผล":"Preparing renderer"}{status&&status.active<status.requested?(th?" — จำกัดตามระบบแสดงผลและคุณภาพ":" — limited by backend and quality"):""}</p>;
   return <>
-    <ExperimentShell slug="particles" schema={particleSchema} factory={factory} toolbar={toolbar} parameterActions={[{id:"camera-reset",label:{en:"Reset camera",th:"รีเซ็ตกล้อง"},values:CAMERA_DEFAULTS}]} stepLabel={{en:"Step particles",th:"ขยับอนุภาคหนึ่งขั้น"}} interactive />
-    <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{language==="th"?"เลือก 2D หรือ True 3D และรูปทรงจาก 10 แบบ กด Play หรือ Step particles เพื่อเปลี่ยนรูปทรงอย่างต่อเนื่องโดยไม่รีเซ็ตอนุภาคเดิม ใน True 3D เลือก Orbit หรือ Pan แล้วลากเพื่อควบคุมกล้อง ใช้ล้อเมาส์หรือสองนิ้วเพื่อซูม เลือก Particle force เพื่อออกแรงบนระนาบกลาง กล้องปรับได้ขณะหยุดเล่น":"Choose 2D or True 3D and one of ten formations. Press Play or Step particles to morph without resetting existing particles. In True 3D, choose Orbit or Pan and drag to navigate; use the wheel or two-finger pinch to zoom. Select Particle force to interact on the current camera center plane. Camera navigation works while paused."}</p>
+    <ExperimentShell slug="particles" schema={particleSchema} factory={factory} toolbar={toolbar} hiddenParameterIds={["forcePoints"]} parameterPanel={(values,update)=><ForcePointPanel values={values} update={update} language={language}/>} parameterActions={[{id:"camera-reset",label:{en:"Reset camera",th:"รีเซ็ตกล้อง"},values:CAMERA_DEFAULTS}]} stepLabel={{en:"Step particles",th:"ขยับอนุภาคหนึ่งขั้น"}} interactive />
+    <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{language==="th"?"เลือก 2D หรือ True 3D และรูปทรงจาก 10 แบบ กด Play หรือ Step particles เพื่อเปลี่ยนรูปทรงอย่างต่อเนื่องโดยไม่รีเซ็ตอนุภาคเดิม ใน True 3D เลือก Orbit หรือ Pan แล้วลากเพื่อควบคุมกล้อง ใช้ล้อเมาส์หรือสองนิ้วเพื่อซูม เลือก Particle force เพื่อออกแรงบนระนาบกลาง กล้องปรับได้ขณะหยุดเล่น เพิ่มสนามแรงถาวรได้สูงสุด 8 จุดในแผงตั้งค่า":"Choose 2D or True 3D and one of ten formations. Press Play or Step particles to morph without resetting existing particles. In True 3D, choose Orbit or Pan and drag to navigate; use the wheel or two-finger pinch to zoom. Select Particle force to interact on the current camera center plane. Camera navigation works while paused. Add up to eight persistent force points in settings."}</p>
   </>;
 }

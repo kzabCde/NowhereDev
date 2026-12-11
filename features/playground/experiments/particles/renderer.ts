@@ -3,7 +3,8 @@ import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { ParticleField, type ParticleSettings, type Shape, type Dimension } from "./model";
 import { cameraFromValues, cameraGesture, cameraNavigationEnabled, wrapYaw } from "./camera";
 import { forceFromValues } from "./forces";
-import { ProjectedParticles, screenToWorld } from "./projection";
+import { parseForcePoints, type ForcePoint } from "./forcePoints";
+import { ProjectedParticles, screenToWorld, projectPoint } from "./projection";
 import { createGpuParticles, particleCount, type GpuParticles, type ParticleStatus } from "./gpu";
 export function createParticleRenderer(report?:(status:ParticleStatus)=>void):RendererFactory{return canvas=>{
   const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Canvas 2D unavailable");
@@ -11,6 +12,7 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
   let initialized=false,dimension:Dimension="2d";
   let shape:Shape="sphere",pointer:PointerSample|undefined,rotation=0,clear=true,lastBackground="",lastStatus="",gpu:GpuParticles|null=null,tried=false;
   let pending:PointerSample[]=[];
+  let pointText:unknown,points:ForcePoint[]=[],activePoints:ForcePoint[]=[];
   let orbit=0,lastYaw:unknown,lastAuto=false,lastNavigation="force";
   function status(s:ParticleStatus){
     const key=[s.backend,s.requested,s.active,s.limit].join("/");
@@ -23,7 +25,7 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
     pointer(sample){pointer=sample;if(sample.active){if(pending.length>=16)pending.shift();pending.push(sample);}},
     cancelInteraction(){pending=[];pointer=undefined;},
     resize(){clear=true;},
-    draw({width,height,pixelRatio,delta,values,manualStep}){
+    draw({width,height,pixelRatio,delta,values,manualStep,immersive}){
       const nextShape=values.shape as Shape,nextDimension:Dimension=values.dimension==="3d"?"3d":"2d";
       if(values.renderBackend!=="canvas"&&!tried){tried=true;gpu=createGpuParticles();}
       let info=particleCount(Number(values.count),gpu&&values.renderBackend!=="canvas"?"webgl2":"canvas2d",values.renderQuality,width);
@@ -41,8 +43,10 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
       if(canvas.dataset){canvas.dataset.cameraYaw=String(camera.yaw);canvas.dataset.cameraPitch=String(camera.pitch);canvas.dataset.cameraZoom=String(camera.zoom);canvas.dataset.cameraProjection=camera.projection;canvas.dataset.cameraPanX=String(camera.panX);canvas.dataset.cameraPanY=String(camera.panY);}
       const worldPointer=(sample:PointerSample)=>({...sample,...screenToWorld(sample.x,sample.y,dimension,width,height,camera)});
       rotation=(rotation+dt*Number(values.speed))%(Math.PI*2);
+      if(pointText!==values.forcePoints){pointText=values.forcePoints;points=parseForcePoints(pointText);activePoints=points.filter(p=>p.enabled&&p.strength>0);clear=true;}
+      if(canvas.dataset){canvas.dataset.forcePointCount=String(points.length);canvas.dataset.activeForcePointCount=String(activePoints.length);canvas.dataset.forcePointMarkers=String(!immersive&&values.showForcePoints!==false?points.length:0);}
       const forceConfig=forceFromValues(values);
-      const settings:ParticleSettings={shape,dimension,forceConfig,centralGravity:Number(values.centralGravity??0),spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:forceConfig.type,rotation};
+      const settings:ParticleSettings={shape,dimension,forceConfig,forcePoints:activePoints,centralGravity:Number(values.centralGravity??0),spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:forceConfig.type,rotation};
       if(pending.length){for(const sample of pending)field.impulse(worldPointer(sample),settings);if(dt===0)field.step(1/60,settings);pending=[];}
       if(dt>0)field.step(dt,settings,pointer?worldPointer(pointer):undefined);
       const colors=paletteFor("particles",values),r=Number(values.size);
@@ -68,6 +72,15 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
           ctx.fill();
         }
         ctx.globalAlpha=1;
+      }
+      if(!immersive&&values.showForcePoints!==false){
+        for(const p of points){
+          const q=projectPoint(p,dimension,width,height,camera),x=q.x*width,y=q.y*height;
+          const scale=dimension==="3d"?camera.zoom:1,rx=p.radius*(dimension==="3d"?Math.min(width,height):width)*scale,ry=p.radius*(dimension==="3d"?Math.min(width,height):height)*scale;
+          ctx.save();ctx.globalAlpha=p.enabled?0.7:0.25;ctx.strokeStyle=colors.secondary;ctx.fillStyle=colors.primary;ctx.lineWidth=1;
+          ctx.setLineDash([4,4]);ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.stroke();
+          ctx.setLineDash([]);ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.font="10px monospace";ctx.fillText("F"+p.id,x+7,y-7);ctx.restore();
+        }
       }
       if(pointer?.active){ctx.strokeStyle=colors.custom?alpha(colors.secondary,0.6):"rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:width),settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:height),0,0,Math.PI*2);ctx.stroke();}
     },

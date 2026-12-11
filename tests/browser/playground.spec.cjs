@@ -492,3 +492,43 @@ test("P05 force fields and central gravity work with 3D camera and paused step",
   await expect(canvas).toHaveAttribute("data-particle-count","1000");
   await expect(shell.getByLabel("Pointer force",{exact:true})).toHaveValue("vortex");
 });
+
+test("P06 persistent force points create, edit, disable, save and reload via local presets",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  const add=shell.getByRole("button",{name:"Add force point",exact:true});
+  await add.click();
+  await shell.getByLabel("Point force type",{exact:true}).selectOption("vortex");
+  await shell.getByRole("slider",{name:"Point Z",exact:true}).fill("0.8");
+  await add.click();
+  await shell.getByRole("checkbox",{name:"Enable force point",exact:true}).uncheck();
+  await expect(canvas).toHaveAttribute("data-force-point-count","2");
+  await expect(canvas).toHaveAttribute("data-active-force-point-count","1");
+  await shell.getByLabel("Preset name").fill("Force field P06");
+  await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();
+  const ws=page.getByTestId("experiment-workspace"),c=ws.locator("canvas");
+  await ws.getByRole("button",{name:"Force field P06",exact:true}).click();
+  await expect(c).toHaveAttribute("data-force-point-count","2");
+  await expect(c).toHaveAttribute("data-active-force-point-count","1");
+  await ws.getByLabel("Selected force point",{exact:true}).selectOption("1");
+  await expect(ws.getByLabel("Point force type",{exact:true})).toHaveValue("vortex");
+  await expect(ws.getByRole("slider",{name:"Point Z",exact:true})).toHaveValue("0.8");
+  await ws.getByRole("button",{name:"Remove selected force point",exact:true}).click();
+  await expect(c).toHaveAttribute("data-force-point-count","1");
+  await ws.getByRole("button",{name:"Clear force points",exact:true}).click();
+  await expect(c).toHaveAttribute("data-force-point-count","0");
+});
+test("P06 eight-point limit and fullscreen hides editor and markers, not forces",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"particles"),add=shell.getByRole("button",{name:"Add force point",exact:true});
+  for(let i=0;i<8;i++)await add.click();
+  await expect(add).toBeDisabled();await expect(shell.getByTestId("force-point-count")).toHaveText("8/8");
+  await expect(canvas).toHaveAttribute("data-active-force-point-count","8");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(add).toBeHidden();await expect(canvas).toHaveAttribute("data-force-point-markers","0");
+  await expect(canvas).toHaveAttribute("data-active-force-point-count","8");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(canvas).toHaveAttribute("data-force-point-markers","8");
+  await noOverflow(page);
+});

@@ -210,3 +210,39 @@ test("P05 30k particles under overlapping strong fields stay within velocity/wor
   for(const a of [f.x,f.y,f.z])assert.ok(a.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
   for(const a of [f.vx,f.vy,f.vz])assert.ok(a.every(v=>Number.isFinite(v)&&Math.abs(v)<=2));
 });
+
+const {MAX_FORCE_POINTS,parseForcePoints,serializeForcePoints,addForcePoint,updateForcePoint}=load(root+"/forcePoints.ts");
+test("P06 eight stable slots, editable properties, reuse removed id and safe serialization",()=>{
+  let points=[];for(let i=0;i<12;i++)points=addForcePoint(points,source);
+  assert.equal(points.length,MAX_FORCE_POINTS);
+  assert.deepEqual(points.map(p=>p.id),[1,2,3,4,5,6,7,8]);
+  points=updateForcePoint(points,2,{x:0.9,z:0.1,type:"vortex",strength:2.4,enabled:false,id:8});
+  assert.equal(points[1].id,2);assert.equal(points[1].enabled,false);assert.equal(points[1].z,0.1);
+  points=points.filter(p=>p.id!==3);points=addForcePoint(points,source);
+  assert.equal(points.at(-1).id,3);assert.deepEqual(parseForcePoints(serializeForcePoints(points)),points);
+});
+test("P06 malformed, duplicate, oversized and invalid stored values are rejected or bounded",()=>{
+  assert.deepEqual(parseForcePoints("broken"),[]);assert.deepEqual(parseForcePoints(" ".repeat(5000)),[]);assert.deepEqual(parseForcePoints("{}"),[]);
+  const points=parseForcePoints(JSON.stringify([{...source,id:1,x:999,z:-5,strength:99,type:"bad"}, {...source,id:1},null,{id:9}]));
+  assert.equal(points.length,1);assert.equal(points[0].x,1);assert.equal(points[0].z,0);assert.equal(points[0].strength,3);assert.equal(points[0].type,"repel");
+});
+test("P06 independent persistent sources superpose and remain active without pointer",()=>{
+  const a=new ParticleField(100,"sphere",1,"3d"),b=new ParticleField(100,"sphere",1,"3d");
+  const p=addForcePoint([], {...source,type:"wind",radius:1,elevation:90}, {x:0.5,y:0.5,z:0.5});
+  const s={...settings,dimension:"3d",spring:0,damping:0};
+  a.step(0.05,{...s,forcePoints:p});b.step(0.05,s);
+  assert.ok(a.vz.some(v=>v>0));assert.ok(b.vz.every(v=>v===0));
+  const opposite={...p[0],id:2,elevation:-90};const c=new ParticleField(100,"sphere",1,"3d");
+  c.step(0.05,{...s,forcePoints:[...p,opposite]});assert.ok(c.vz.every(v=>Math.abs(v)<1e-8));
+});
+test("P06 renderer uses persisted points, excludes disabled fields and hides markers in fullscreen",()=>{
+  const {particleRenderer}=load(root+"/renderer.ts"),labels=[];
+  const ctx=new Proxy({}, {set(t,k,v){t[k]=v;return true;},get(t,k){return t[k]??((...args)=>{if(k==="fillText")labels.push(args[0]);});}});
+  const canvas={getContext:()=>ctx,width:320,height:320,dataset:{}},r=particleRenderer(canvas);
+  const p=addForcePoint(addForcePoint([],source),source);p[1].enabled=false;
+  const frame={width:320,height:320,pixelRatio:1,delta:0,elapsed:0,values:{shape:"sphere",count:1000,dimension:"3d",renderBackend:"canvas",speed:0,spring:8,damping:4,force:1,radius:0.2,size:1,forcePoints:serializeForcePoints(p)}};
+  try{r.draw(frame);assert.equal(canvas.dataset.forcePointCount,"2");assert.equal(canvas.dataset.activeForcePointCount,"1");assert.deepEqual(labels,["F1","F2"]);
+    labels.length=0;r.draw({...frame,immersive:true});assert.deepEqual(labels,[]);assert.equal(canvas.dataset.activeForcePointCount,"1");assert.equal(canvas.dataset.forcePointMarkers,"0");
+    r.draw({...frame,values:{...frame.values,forcePoints:"[]"}});assert.equal(canvas.dataset.forcePointCount,"0");
+  }finally{r.dispose();}
+});
