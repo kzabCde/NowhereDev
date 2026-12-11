@@ -15,7 +15,7 @@ on:
       - 'package-lock.json'
       - '.github/workflows/playground-tests.yml'
   push:
-    branches: ['feat/interactive-playground', 'feat/gravity-room-v2']
+    branches: ['feat/interactive-playground', 'feat/gravity-room-v2', 'feat/particle-theory-v2']
     paths:
       - 'features/playground/**'
       - 'app/playground/**'

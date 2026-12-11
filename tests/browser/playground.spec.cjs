@@ -413,3 +413,21 @@ test("P02 forced WebGL2 failure retains RGB canvas fallback",async({page})=>{
   await expect(canvas).toHaveAttribute("data-particle-count","5000");
   await expect(shell.getByTestId("particle-render-status")).toContainText("limited by backend and quality");
 });
+
+test("P03 3D formation morphs on the existing canvas with real pixel changes",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  await canvas.evaluate(el=>el.dataset.identity="particle-3d");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await expect(canvas).toHaveAttribute("data-particle-dimension","3d");
+  await shell.getByLabel("Target shape",{exact:true}).selectOption("helix");
+  await expect(canvas).toHaveAttribute("data-particle-formation","helix");
+  const sample=()=>canvas.evaluate(el=>{const d=el.getContext("2d").getImageData(0,0,el.width,el.height).data;let hash=0;for(let i=0;i<d.length;i+=4)hash=(Math.imul(hash,31)+d[i])|0;return hash;});
+  const before=await sample();
+  await shell.getByRole("button",{name:"Step particles",exact:true}).click();
+  await expect.poll(sample).not.toBe(before);
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await expect(canvas).toBeInViewport({ratio:0.25});
+  await expect(canvas).toHaveAttribute("data-identity","particle-3d");
+  await expect(canvas).toHaveAttribute("data-particle-count","1000");
+});
