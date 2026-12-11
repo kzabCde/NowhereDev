@@ -588,3 +588,47 @@ test("P07 on-canvas force point placement, drag, cancel and preset synchronizati
   await expect(ws.locator("canvas")).toHaveAttribute("data-force-point-count","1");
   await expect.poll(async()=>Number(await ws.getByRole("slider",{name:"Point X",exact:true}).inputValue())).toBeGreaterThan(before);
 });
+
+test("P08 3D particle quality, edited count, grouped settings and fullscreen remain consistent",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"particles");
+  await expect(shell.getByText("Formation & population",{exact:true})).toBeVisible();
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("low");
+  await shell.getByLabel("Interaction tool",{exact:true}).selectOption("brush");
+  await expect(canvas).toHaveAttribute("data-particle-tool","brush");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  const backend=await canvas.getAttribute("data-particle-backend");
+  await expect(canvas).toHaveAttribute("data-particle-raster-scale",backend==="webgl2"?"0.65":"1");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(shell.getByRole("button")).toHaveCount(1);
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(shell.getByLabel("Particle quality",{exact:true})).toHaveValue("low");
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  await noOverflow(page);
+});
+test("P08 3D particle presentation exports native MP4 with decodable video when supported",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Target shape",{exact:true}).selectOption("torus");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("low");
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  const record=shell.getByRole("button",{name:"Record video MP4",exact:true});
+  const supported=await canvas.evaluate(el=>typeof el.captureStream==="function"&&typeof MediaRecorder!=="undefined"&&["video/mp4;codecs=avc1","video/mp4;codecs=avc1.420034","video/mp4"].some(t=>MediaRecorder.isTypeSupported(t)));
+  if(!supported){await expect(record).toBeDisabled();return;}
+  await record.click();await canvas.scrollIntoViewIfNeeded();await page.waitForTimeout(1200);
+  await shell.getByRole("button",{name:"Stop recording",exact:true}).click();
+  const link=shell.getByRole("link",{name:"Download export"});await expect(link).toHaveAttribute("download",/\.mp4$/);
+  const video=await link.evaluate(async el=>{
+    const v=document.createElement("video");v.muted=true;v.preload="auto";v.playsInline=true;
+    try{
+      await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("video load timeout")),8000);v.onloadeddata=()=>{clearTimeout(timer);resolve();};v.onerror=()=>{clearTimeout(timer);reject(Error("MP4 decode error"));};v.src=el.href;});
+      const c=document.createElement("canvas");c.width=v.videoWidth;c.height=v.videoHeight;const ctx=c.getContext("2d");ctx.drawImage(v,0,0);
+      const data=ctx.getImageData(0,0,c.width,c.height).data;let bright=0;for(let i=0;i<data.length;i+=4)if(data[i]>80&&data[i+1]>80&&data[i+2]>80)bright++;
+      return {width:v.videoWidth,height:v.videoHeight,bright};
+    }finally{v.pause();v.removeAttribute("src");v.load();}
+  });
+  expect(video.width).toBeGreaterThan(0);expect(video.height).toBeGreaterThan(0);expect(video.bright).toBeGreaterThan(10);
+});

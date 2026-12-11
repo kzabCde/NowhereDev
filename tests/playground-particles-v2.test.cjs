@@ -304,3 +304,52 @@ test("P07 actual renderer edits population, commits point only on release and ca
     assert.equal(parseForcePoints(values.forcePoints).length,1);assert.equal(parseForcePoints(values.forcePoints)[0].x,0.7);
   }finally{r.dispose();}
 });
+
+const {ParticleQuality,rasterSize}=load(root+"/quality.ts");
+test("P08 adaptive raster resolution has hysteresis, manual overrides and stable pause",()=>{
+  const q=new ParticleQuality();
+  for(let i=0;i<11;i++)assert.equal(q.update("auto",0.04,30),1);
+  assert.equal(q.update("auto",0.04,30),0.8);
+  for(let i=0;i<12;i++)q.update("auto",0.04,30);
+  assert.equal(q.update("auto",0,0),0.65);
+  for(let i=0;i<89;i++)assert.equal(q.update("auto",0.016,5),0.65);
+  assert.equal(q.update("auto",0.016,5),0.8);
+  assert.equal(q.update("high",0.05,50),1);
+  assert.equal(q.update("low",0,0),0.65);
+  assert.deepEqual(rasterSize(1920,1080,0.65),{width:1248,height:702});
+  assert.deepEqual(rasterSize(1,1,0.65),{width:1,height:1});
+});
+test("P08 edited population and clean immersive guides survive viewport changes",()=>{
+  const {particleRenderer}=load(root+"/renderer.ts"),fills=[];
+  const ctx=new Proxy({}, {set(t,k,v){t[k]=v;return true;},get(t,k){return t[k]??((...a)=>{if(k==="fillRect")fills.push(t.fillStyle);});}});
+  const canvas={getContext:()=>ctx,width:320,height:320,dataset:{}},r=particleRenderer(canvas);
+  const values={shape:"sphere",count:1000,dimension:"2d",renderBackend:"canvas",speed:0,spring:8,damping:4,force:1,radius:0.5,size:1,interactionTool:"brush",brushAmount:64,trail:true,forcePoints:serializeForcePoints(addForcePoint([],source))};
+  const frame={width:320,height:320,pixelRatio:1,delta:0,elapsed:0,values};
+  try{
+    r.draw(frame);r.pointer({x:0.5,y:0.5,dx:0,dy:0,active:true});r.pointer({x:0.5,y:0.5,dx:0,dy:0,active:false});r.draw(frame);
+    assert.equal(canvas.dataset.particleCount,"1064");const background=fills.at(-1);
+    r.draw({...frame,width:800,height:500,immersive:true,delta:1/60});
+    assert.equal(canvas.dataset.particleCount,"1064");assert.equal(canvas.dataset.forcePointMarkers,"0");assert.equal(fills.at(-1),background);
+    r.draw(frame);assert.equal(canvas.dataset.particleCount,"1064");assert.equal(canvas.dataset.forcePointMarkers,"1");
+  }finally{r.dispose();}
+});
+test("P08 cached field configuration updates when source array or dimension changes",()=>{
+  const f=new ParticleField(100,"sphere",1,"3d");
+  const p=[{...source,type:"wind",radius:1,elevation:90}],s={...settings,dimension:"3d",spring:0,damping:0,forcePoints:p};
+  f.step(0.05,s);const velocity=f.vz[0];assert.ok(velocity>0);
+  f.step(0.05,{...s,forcePoints:[{...p[0],elevation:-90}]});assert.ok(f.vz[0]<velocity);
+  f.snap("sphere",0,"2d");f.step(0.05,{...s,dimension:"2d"});assert.ok(f.vz.every(v=>v===0));
+});
+test("P08 30k XYZ eight-field stress and repeated edits use fixed backing memory",t=>{
+  const f=new ParticleField(MAX_PARTICLES,"cube",1,"3d"),buffers=[f.x.buffer,f.y.buffer,f.z.buffer,f.vx.buffer,f.vy.buffer,f.vz.buffer];
+  const points=Array.from({length:8},(_,i)=>({...source,type:FORCE_TYPES[i%6],strength:3,radius:1}));
+  const start=performance.now();
+  for(let i=0;i<24;i++){
+    f.step(1/60,{...settings,dimension:"3d",shape:"cube",forcePoints:points});
+    f.erase({x:0.5,y:0.5,z:0.5},0.9,"3d");
+    f.brush({x:0.5,y:0.5,z:0.5},0.2,128,MAX_PARTICLES,"cube",0,"3d");
+    assert.ok(f.count>=1&&f.count<=MAX_PARTICLES);
+  }
+  [f.x,f.y,f.z,f.vx,f.vy,f.vz].forEach((a,i)=>{assert.equal(a.buffer,buffers[i]);assert.ok(a.every(Number.isFinite));});
+  t.diagnostic("CPU-only stress elapsed ms (CI host, not device FPS): "+Math.round(performance.now()-start));
+});
