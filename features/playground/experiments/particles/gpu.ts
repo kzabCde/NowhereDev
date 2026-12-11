@@ -20,7 +20,7 @@ layout(location=0) in vec2 position;
 uniform float diameter;
 uniform vec3 primary;
 uniform vec3 secondary;
-flat out vec3 ink;
+flat out mediump vec3 ink;
 void main(){
   gl_Position=vec4(position.x*2.0-1.0,1.0-position.y*2.0,0.0,1.0);
   gl_PointSize=diameter;
@@ -28,7 +28,7 @@ void main(){
 }`;
 const fragment=`#version 300 es
 precision mediump float;
-flat in vec3 ink;
+flat in mediump vec3 ink;
 out vec4 color;
 void main(){
   vec2 p=gl_PointCoord*2.0-1.0;
@@ -72,7 +72,8 @@ export function createGpuParticles():GpuParticles|null{
     g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0);
     const diameter=g.getUniformLocation(program,"diameter"),primary=g.getUniformLocation(program,"primary"),secondary=g.getUniformLocation(program,"secondary");
     const range=g.getParameter(g.ALIASED_POINT_SIZE_RANGE) as Float32Array;
-    const maxSize=range[1],staging=new Float32Array(MAX_PARTICLES*2);
+    if(g.getError()!==g.NO_ERROR)throw Error("GPU initialization");
+    const maxSize=range[1],staging=new Float32Array(MAX_PARTICLES*2);let firstDraw=true;
     const rgb=(hex:string)=>hexToRgb(hex).map(v=>v/255);
     return {canvas,draw(field,colors,radius,pixelRatio,width,height){
       if(disposed||lost||g.isContextLost())return false;
@@ -89,7 +90,9 @@ export function createGpuParticles():GpuParticles|null{
         g.uniform3f(primary,a[0],a[1],a[2]);g.uniform3f(secondary,b[0],b[1],b[2]);
         // Premultiplied framebuffer for correct alpha when compositing onto the opaque 2D canvas.
         g.enable(g.BLEND);g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ONE,g.ONE_MINUS_SRC_ALPHA);
-        g.drawArrays(g.POINTS,0,field.count);return !lost&&!g.isContextLost();
+        g.drawArrays(g.POINTS,0,field.count);
+        if(firstDraw){firstDraw=false;if(g.getError()!==g.NO_ERROR)return false;}
+        return !lost&&!g.isContextLost();
       }catch{return false;}
     },dispose};
   }catch{dispose();return null;}

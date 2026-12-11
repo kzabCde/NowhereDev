@@ -375,10 +375,16 @@ test("G08 gravity grouped controls, clean immersive canvas and PNG export",async
 
 test("P02 particle high-density backend respects capacity and exports actual PNG",async({page})=>{
   const {shell,canvas}=await open(page,"particles");
+  const gpuAvailable=await page.evaluate(()=>{
+    const probe=document.createElement("canvas"),gl=probe.getContext("webgl2");
+    if(!gl)return false;gl.getExtension("WEBGL_lose_context")?.loseContext();return true;
+  });
   await shell.getByLabel("Particle quality",{exact:true}).selectOption("high");
   await shell.getByRole("slider",{name:"Particles",exact:true}).fill("30000");
   await expect.poll(()=>canvas.getAttribute("data-particle-backend")).toMatch(/^(webgl2|canvas2d)$/);
   const backend=await canvas.getAttribute("data-particle-backend");
+  if(gpuAvailable)expect(backend).toBe("webgl2");
+  else expect(backend).toBe("canvas2d");
   await expect(canvas).toHaveAttribute("data-particle-count",backend==="webgl2"?"30000":"5000");
   await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
   const link=shell.getByRole("link",{name:"Download export"});
