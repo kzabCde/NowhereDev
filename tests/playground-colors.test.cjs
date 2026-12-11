@@ -76,7 +76,7 @@ test("all eight actual renderers consume custom colors and raster buffers change
       const main=mockCanvas(),buffer=mockCanvas();
       globalThis.document={createElement:()=>buffer.canvas};
       const exports=load(root+"/experiments/"+name+"/renderer.ts");
-      const factory=name==="audio"?exports.createAudioRenderer({mode:"demo",read:()=>false}):name==="neural"?exports.createNeuralRenderer(()=>{}):name==="gravity"?exports.gravityRenderer:Object.values(exports)[0];
+      const factory=name==="audio"?exports.createAudioRenderer({mode:"demo",read:()=>false}):name==="neural"?exports.createNeuralRenderer(()=>{}):name==="gravity"?exports.gravityRenderer:name==="particles"?exports.particleRenderer:Object.values(exports)[0];
       const r=factory(main.canvas),schema=schemaFor(name);
       const initial=normalizeValues(schema,{});
       const frame={width:320,height:280,pixelRatio:1,elapsed:0,delta:0,values:initial};

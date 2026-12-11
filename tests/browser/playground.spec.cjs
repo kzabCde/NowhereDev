@@ -285,7 +285,11 @@ test("gravity multiplication fills user cap from real bounces and preserves coun
     };
   });
   await shell.getByRole("slider",{name:"Body limit",exact:true}).fill("10");
-  await shell.getByRole("checkbox",{name:"Multiply on collision",exact:true}).check();
+  const multiply=shell.getByRole("checkbox",{name:"Multiply on collision",exact:true});
+  await multiply.scrollIntoViewIfNeeded();
+  await expect(multiply).toBeInViewport();
+  await multiply.check();
+  await expect(multiply).toBeChecked();
   await shell.getByRole("slider",{name:"Spawn chance (%)",exact:true}).fill("100");
   await shell.getByRole("slider",{name:"New bodies per collision",exact:true}).fill("5");
   await shell.getByRole("button",{name:"Play",exact:true}).click();
@@ -387,5 +391,273 @@ test("G08 gravity grouped controls, clean immersive canvas and PNG export",async
   await expect(shell.getByLabel("Render quality",{exact:true})).toHaveValue("low");
   await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
   await expect(shell.getByRole("link",{name:"Download export"})).toBeVisible();
+  await noOverflow(page);
+});
+
+test("P02 particle high-density backend respects capacity and exports actual PNG",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  const gpuAvailable=await page.evaluate(()=>{
+    const probe=document.createElement("canvas"),gl=probe.getContext("webgl2");
+    if(!gl)return false;gl.getExtension("WEBGL_lose_context")?.loseContext();return true;
+  });
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("high");
+  await shell.getByRole("slider",{name:"Particles",exact:true}).fill("30000");
+  await expect.poll(()=>canvas.getAttribute("data-particle-backend")).toMatch(/^(webgl2|canvas2d)$/);
+  const backend=await canvas.getAttribute("data-particle-backend");
+  if(gpuAvailable)expect(backend).toBe("webgl2");
+  else expect(backend).toBe("canvas2d");
+  await expect(canvas).toHaveAttribute("data-particle-count",backend==="webgl2"?"30000":"5000");
+  await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
+  const link=shell.getByRole("link",{name:"Download export"});
+  await expect(link).toBeVisible();
+  const data=await link.evaluate(async el=>{
+    const blob=await(await fetch(el.href)).blob(),bitmap=await createImageBitmap(blob);
+    const c=document.createElement("canvas");c.width=bitmap.width;c.height=bitmap.height;
+    const ctx=c.getContext("2d");ctx.drawImage(bitmap,0,0);bitmap.close();
+    const d=ctx.getImageData(0,0,c.width,c.height).data;let nonBackground=0;
+    for(let i=0;i<d.length;i+=4)if(d[i]>100&&d[i+1]>100&&d[i+2]>100)nonBackground++;
+    return {type:blob.type,size:blob.size,nonBackground};
+  });
+  expect(data.type).toBe("image/png");expect(data.size).toBeGreaterThan(100);expect(data.nonBackground).toBeGreaterThan(10);
+  await canvas.evaluate(el=>el.dataset.identity="particle-v2");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  await expect(canvas).toHaveAttribute("data-particle-backend","canvas2d");
+  await expect(canvas).toHaveAttribute("data-particle-count","5000");
+  await expect(canvas).toHaveAttribute("data-identity","particle-v2");
+});
+test("P02 forced WebGL2 failure retains RGB canvas fallback",async({page})=>{
+  await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type,...args){return type==="webgl2"?null:original.call(this,type,...args);};});
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("high");
+  await shell.getByRole("slider",{name:"Particles",exact:true}).fill("30000");
+  await expect(canvas).toHaveAttribute("data-particle-backend","canvas2d");
+  await expect(canvas).toHaveAttribute("data-particle-count","5000");
+  await expect(shell.getByTestId("particle-render-status")).toContainText("limited by backend and quality");
+});
+
+test("P03 3D formation morphs on the existing canvas with real pixel changes",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  await canvas.evaluate(el=>el.dataset.identity="particle-3d");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await expect(canvas).toHaveAttribute("data-particle-dimension","3d");
+  await shell.getByLabel("Target shape",{exact:true}).selectOption("helix");
+  await expect(canvas).toHaveAttribute("data-particle-formation","helix");
+  const sample=()=>canvas.evaluate(el=>{const d=el.getContext("2d").getImageData(0,0,el.width,el.height).data;let hash=0;for(let i=0;i<d.length;i+=4)hash=(Math.imul(hash,31)+d[i])|0;return hash;});
+  const before=await sample();
+  await shell.getByRole("button",{name:"Step particles",exact:true}).click();
+  await expect.poll(sample).not.toBe(before);
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await expect(canvas).toBeInViewport({ratio:0.25});
+  await expect(canvas).toHaveAttribute("data-identity","particle-3d");
+  await expect(canvas).toHaveAttribute("data-particle-count","1000");
+});
+
+test("P04 paused 3D camera navigation, zoom, projection and reset preserve canvas",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Navigation mode",{exact:true}).selectOption("orbit");
+  await canvas.evaluate(el=>el.dataset.identity="camera-p04");
+  const yaw=shell.getByRole("slider",{name:"Camera yaw (°)",exact:true});
+  await yaw.fill("90");await expect(canvas).toHaveAttribute("data-camera-yaw","90");
+  await shell.getByRole("slider",{name:"Camera zoom",exact:true}).fill("1.5");
+  await expect(canvas).toHaveAttribute("data-camera-zoom","1.5");
+  await shell.getByLabel("Camera projection",{exact:true}).selectOption("orthographic");
+  await expect(canvas).toHaveAttribute("data-camera-projection","orthographic");
+  await canvas.scrollIntoViewIfNeeded();
+  const box=await canvas.boundingBox();
+  // Pointer events are delivered via the same capture path as mouse/touch.
+  await canvas.dispatchEvent("pointerdown",{pointerId:51,pointerType:"touch",button:0,clientX:box.x+box.width/2,clientY:box.y+box.height/2,bubbles:true});
+  await canvas.dispatchEvent("pointermove",{pointerId:51,pointerType:"touch",clientX:box.x+box.width/2+35,clientY:box.y+box.height/2+10,bubbles:true});
+  await canvas.dispatchEvent("pointerup",{pointerId:51,pointerType:"touch",button:0,bubbles:true});
+  await expect.poll(async()=>Number(await yaw.inputValue())).toBeGreaterThan(90);
+  await canvas.dispatchEvent("wheel",{deltaY:-120,deltaMode:0,bubbles:true,cancelable:true});
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-camera-zoom"))).toBeGreaterThan(1.5);
+  await shell.getByRole("button",{name:"Reset camera",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-camera-yaw","24");
+  await expect(canvas).toHaveAttribute("data-camera-zoom","1");
+  await expect(canvas).toHaveAttribute("data-camera-projection","perspective");
+  await expect(canvas).toHaveAttribute("data-particle-dimension","3d");
+  await expect(canvas).toHaveAttribute("data-identity","camera-p04");
+  await expect(canvas).toHaveAttribute("data-particle-count","1000");
+});
+test("P04 two-pointer pinch in pan mode updates camera and cancels cleanly",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Navigation mode",{exact:true}).selectOption("pan");
+  await canvas.scrollIntoViewIfNeeded();const b=await canvas.boundingBox(),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const event=(kind,id,x,y)=>canvas.dispatchEvent(kind,{pointerId:id,pointerType:"touch",button:0,clientX:x,clientY:y,bubbles:true});
+  await event("pointerdown",61,cx-30,cy);await event("pointerdown",62,cx+30,cy);
+  await event("pointermove",62,cx+60,cy);
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-camera-zoom"))).toBeGreaterThan(1.2);
+  await event("pointercancel",61,cx-30,cy);await event("pointercancel",62,cx+60,cy);
+  const zoom=await canvas.getAttribute("data-camera-zoom");
+  await event("pointermove",62,cx+90,cy);
+  await expect(canvas).toHaveAttribute("data-camera-zoom",zoom);
+  await shell.getByLabel("Navigation mode",{exact:true}).selectOption("force");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-camera-zoom",zoom);
+});
+
+test("P05 force fields and central gravity work with 3D camera and paused step",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Pointer force",{exact:true}).selectOption("vortex");
+  await shell.getByLabel("Force falloff",{exact:true}).selectOption("quadratic");
+  await shell.getByRole("slider",{name:"Force elevation (°)",exact:true}).fill("90");
+  await shell.getByRole("slider",{name:"Central gravity",exact:true}).fill("2");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await shell.getByRole("button",{name:"Step particles",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-particle-dimension","3d");
+  await expect(canvas).toHaveAttribute("data-particle-count","1000");
+  await expect(shell.getByLabel("Pointer force",{exact:true})).toHaveValue("vortex");
+});
+
+test("P06 persistent force points create, edit, disable, save and reload via local presets",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  const add=shell.getByRole("button",{name:"Add force point",exact:true});
+  await add.click();
+  await shell.getByLabel("Point force type",{exact:true}).selectOption("vortex");
+  await shell.getByRole("slider",{name:"Point Z",exact:true}).fill("0.8");
+  await add.click();
+  await shell.getByRole("checkbox",{name:"Enable force point",exact:true}).uncheck();
+  await expect(canvas).toHaveAttribute("data-force-point-count","2");
+  await expect(canvas).toHaveAttribute("data-active-force-point-count","1");
+  await shell.getByLabel("Preset name").fill("Force field P06");
+  await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();
+  const ws=page.getByTestId("experiment-workspace"),c=ws.locator("canvas");
+  await ws.getByRole("button",{name:"Force field P06",exact:true}).click();
+  await expect(c).toHaveAttribute("data-force-point-count","2");
+  await expect(c).toHaveAttribute("data-active-force-point-count","1");
+  await ws.getByLabel("Selected force point",{exact:true}).selectOption("1");
+  await expect(ws.getByLabel("Point force type",{exact:true})).toHaveValue("vortex");
+  await expect(ws.getByRole("slider",{name:"Point Z",exact:true})).toHaveValue("0.8");
+  await ws.getByRole("button",{name:"Remove selected force point",exact:true}).click();
+  await expect(c).toHaveAttribute("data-force-point-count","1");
+  await ws.getByRole("button",{name:"Clear force points",exact:true}).click();
+  await expect(c).toHaveAttribute("data-force-point-count","0");
+});
+test("P06 eight-point limit and fullscreen hides editor and markers, not forces",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"particles"),add=shell.getByRole("button",{name:"Add force point",exact:true});
+  for(let i=0;i<8;i++)await add.click();
+  await expect(add).toBeDisabled();await expect(shell.getByTestId("force-point-count")).toHaveText("8/8");
+  await expect(canvas).toHaveAttribute("data-active-force-point-count","8");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(add).toBeHidden();await expect(canvas).toHaveAttribute("data-force-point-markers","0");
+  await expect(canvas).toHaveAttribute("data-active-force-point-count","8");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(canvas).toHaveAttribute("data-force-point-markers","8");
+  await noOverflow(page);
+});
+
+test("P07 brush, erase, freeze and rebuild modify the existing canvas without resetting it",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  const tool=shell.getByLabel("Interaction tool",{exact:true}),center=shell.getByRole("button",{name:"Interact at center"});
+  await canvas.evaluate(el=>el.dataset.identity="particle-p07");
+  await tool.selectOption("brush");await expect(canvas).toHaveAttribute("data-particle-tool","brush");await center.click();
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  await tool.selectOption("erase");await expect(canvas).toHaveAttribute("data-particle-tool","erase");await center.click();
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-particle-count"))).toBeLessThan(1064);
+  await shell.getByRole("slider",{name:"Influence radius",exact:true}).fill("0.5");
+  await tool.selectOption("freeze");await expect(canvas).toHaveAttribute("data-particle-tool","freeze");await center.click();
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-frozen-particles"))).toBeGreaterThan(0);
+  await tool.selectOption("rebuild");await expect(canvas).toHaveAttribute("data-particle-tool","rebuild");await center.click();
+  await expect(canvas).toHaveAttribute("data-frozen-particles","0");
+  await expect(canvas).toHaveAttribute("data-identity","particle-p07");
+});
+test("P07 on-canvas force point placement, drag, cancel and preset synchronization",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Interaction tool",{exact:true}).selectOption("force-point");
+  await expect(canvas).toHaveAttribute("data-particle-tool","force-point");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-force-point-count","1");
+  await expect(shell.getByTestId("force-point-count")).toHaveText("1/8");
+  const x=shell.getByRole("slider",{name:"Point X",exact:true}),before=Number(await x.inputValue());
+  await canvas.scrollIntoViewIfNeeded();const b=await canvas.boundingBox(),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const send=(kind,id,xx,yy)=>canvas.dispatchEvent(kind,{pointerId:id,pointerType:"touch",button:0,clientX:xx,clientY:yy,bubbles:true});
+  await send("pointerdown",81,cx,cy);await send("pointermove",81,cx+35,cy);await send("pointerup",81,cx+35,cy);
+  await expect.poll(async()=>Number(await x.inputValue())).toBeGreaterThan(before);
+  await expect(canvas).toHaveAttribute("data-force-point-count","1");
+  await send("pointerdown",82,cx-50,cy-50);await send("pointercancel",82,cx-50,cy-50);
+  await expect(canvas).toHaveAttribute("data-force-point-count","1");
+  await shell.getByLabel("Preset name").fill("P07 canvas force");await shell.getByRole("button",{name:"Save",exact:true}).click();
+  await page.reload();const ws=page.getByTestId("experiment-workspace");
+  await ws.getByRole("button",{name:"P07 canvas force",exact:true}).click();
+  await expect(ws.locator("canvas")).toHaveAttribute("data-force-point-count","1");
+  await expect.poll(async()=>Number(await ws.getByRole("slider",{name:"Point X",exact:true}).inputValue())).toBeGreaterThan(before);
+});
+
+test("P08 3D particle quality, edited count, grouped settings and fullscreen remain consistent",async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,"fullscreenEnabled",{configurable:true,get:()=>false}));
+  const {shell,canvas}=await open(page,"particles");
+  await expect(shell.getByText("Formation & population",{exact:true})).toBeVisible();
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("low");
+  await shell.getByLabel("Interaction tool",{exact:true}).selectOption("brush");
+  await expect(canvas).toHaveAttribute("data-particle-tool","brush");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  const backend=await canvas.getAttribute("data-particle-backend");
+  await expect(canvas).toHaveAttribute("data-particle-raster-scale",backend==="webgl2"?"0.65":"1");
+  await shell.getByRole("button",{name:"Fullscreen",exact:true}).click();
+  await expect(shell.getByRole("button")).toHaveCount(1);
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  await shell.getByRole("button",{name:"Exit fullscreen"}).click();
+  await expect(shell.getByLabel("Particle quality",{exact:true})).toHaveValue("low");
+  await expect(canvas).toHaveAttribute("data-particle-count","1064");
+  await noOverflow(page);
+});
+test("P08 3D particle presentation exports native MP4 with decodable video when supported",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Target shape",{exact:true}).selectOption("torus");
+  await shell.getByLabel("Particle quality",{exact:true}).selectOption("low");
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  const record=shell.getByRole("button",{name:"Record video MP4",exact:true});
+  const supported=await canvas.evaluate(el=>typeof el.captureStream==="function"&&typeof MediaRecorder!=="undefined"&&["video/mp4;codecs=avc1","video/mp4;codecs=avc1.420034","video/mp4"].some(t=>MediaRecorder.isTypeSupported(t)));
+  if(!supported){await expect(record).toBeDisabled();return;}
+  await record.click();await canvas.scrollIntoViewIfNeeded();await page.waitForTimeout(1200);
+  await shell.getByRole("button",{name:"Stop recording",exact:true}).click();
+  const link=shell.getByRole("link",{name:"Download export"});await expect(link).toHaveAttribute("download",/\.mp4$/);
+  const video=await link.evaluate(async el=>{
+    const v=document.createElement("video");v.muted=true;v.preload="auto";v.playsInline=true;
+    try{
+      await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error("video load timeout")),8000);v.onloadeddata=()=>{clearTimeout(timer);resolve();};v.onerror=()=>{clearTimeout(timer);reject(Error("MP4 decode error"));};v.src=el.href;});
+      const c=document.createElement("canvas");c.width=v.videoWidth;c.height=v.videoHeight;const ctx=c.getContext("2d");ctx.drawImage(v,0,0);
+      const data=ctx.getImageData(0,0,c.width,c.height).data;let bright=0;for(let i=0;i<data.length;i+=4)if(data[i]>80&&data[i+1]>80&&data[i+2]>80)bright++;
+      return {width:v.videoWidth,height:v.videoHeight,bright};
+    }finally{v.pause();v.removeAttribute("src");v.load();}
+  });
+  expect(video.width).toBeGreaterThan(0);expect(video.height).toBeGreaterThan(0);expect(video.bright).toBeGreaterThan(10);
+});
+
+test("playground toggle labels accept touch or mouse and preserve native keyboard toggling",async({page,browserName})=>{
+  const {shell}=await open(page,"gravity");
+  expect(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior)).toBe("auto");
+  await shell.getByRole("slider",{name:"Body limit",exact:true}).fill("20");
+  const toggle=shell.getByRole("checkbox",{name:"Multiply on collision",exact:true});
+  // The inner locator must be relative to each candidate label, not to the workspace.
+  const label=shell.locator("label").filter({has:page.getByRole("checkbox",{name:"Multiply on collision",exact:true})});
+  await expect(label).toHaveCount(1);
+  expect(await toggle.evaluate(el=>Array.from(el.labels??[]).some(label=>label.contains(el)))).toBe(true);
+  await expect(toggle).not.toBeChecked();
+  await label.scrollIntoViewIfNeeded();
+  await expect(toggle).toBeInViewport();
+  const text=label.getByText("Multiply on collision",{exact:true});
+  if(browserName==="webkit")await text.tap();else await text.click();
+  await expect(toggle).toBeChecked();
+  await toggle.focus();
+  await toggle.press("Space");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+  await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect(toggle).not.toBeChecked();
   await noOverflow(page);
 });
