@@ -16,26 +16,29 @@ export function particleCount(requested:number,backend:ParticleBackend,quality:u
   return {backend,requested:count,active:Math.min(count,limit),limit};
 }
 const vertex=`#version 300 es
-layout(location=0) in vec3 position;
+layout(location=0) in vec4 position;
 uniform float diameter;
 uniform float maxDiameter;
 uniform vec3 primary;
 uniform vec3 secondary;
 flat out mediump vec3 ink;
+flat out mediump float opacity;
 void main(){
   gl_Position=vec4(position.x*2.0-1.0,1.0-position.y*2.0,0.0,1.0);
   gl_PointSize=clamp(diameter*position.z,1.0,maxDiameter);
+  opacity=position.w;
   ink=(gl_VertexID % 2 == 0)?primary:secondary;
 }`;
 const fragment=`#version 300 es
 precision mediump float;
 flat in mediump vec3 ink;
+flat in mediump float opacity;
 out vec4 color;
 void main(){
   vec2 p=gl_PointCoord*2.0-1.0;
   float r=length(p);
   if(r>1.0) discard;
-  color=vec4(ink,1.0-smoothstep(0.75,1.0,r));
+  color=vec4(ink,opacity*(1.0-smoothstep(0.75,1.0,r)));
 }`;
 export type GpuParticles={canvas:HTMLCanvasElement;draw:(field:ProjectedParticles,colors:Palette,radius:number,pixelRatio:number,width:number,height:number)=>boolean;dispose:()=>void};
 // An internal WebGL canvas is composited onto the existing 2D presentation canvas.
@@ -69,12 +72,12 @@ export function createGpuParticles():GpuParticles|null{
     g.attachShader(program,compile(g.VERTEX_SHADER,vertex));g.attachShader(program,compile(g.FRAGMENT_SHADER,fragment));g.linkProgram(program);
     if(!g.getProgramParameter(program,g.LINK_STATUS))throw Error("program link");
     buffer=g.createBuffer();vao=g.createVertexArray();if(!buffer||!vao)throw Error("buffer allocation");
-    g.bindVertexArray(vao);g.bindBuffer(g.ARRAY_BUFFER,buffer);g.bufferData(g.ARRAY_BUFFER,MAX_PARTICLES*3*4,g.DYNAMIC_DRAW);
-    g.enableVertexAttribArray(0);g.vertexAttribPointer(0,3,g.FLOAT,false,0,0);
+    g.bindVertexArray(vao);g.bindBuffer(g.ARRAY_BUFFER,buffer);g.bufferData(g.ARRAY_BUFFER,MAX_PARTICLES*4*4,g.DYNAMIC_DRAW);
+    g.enableVertexAttribArray(0);g.vertexAttribPointer(0,4,g.FLOAT,false,0,0);
     const maxDiameter=g.getUniformLocation(program,"maxDiameter"),diameter=g.getUniformLocation(program,"diameter"),primary=g.getUniformLocation(program,"primary"),secondary=g.getUniformLocation(program,"secondary");
     const range=g.getParameter(g.ALIASED_POINT_SIZE_RANGE) as Float32Array;
     if(g.getError()!==g.NO_ERROR)throw Error("GPU initialization");
-    const maxSize=range[1],staging=new Float32Array(MAX_PARTICLES*3);let firstDraw=true;
+    const maxSize=range[1],staging=new Float32Array(MAX_PARTICLES*4);let firstDraw=true;
     const rgb=(hex:string)=>hexToRgb(hex).map(v=>v/255);
     return {canvas,draw(field,colors,radius,pixelRatio,width,height){
       if(disposed||lost||g.isContextLost())return false;
@@ -84,8 +87,8 @@ export function createGpuParticles():GpuParticles|null{
         if(g.isContextLost())return false;
         g.viewport(0,0,w,h);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);
         g.useProgram(program);g.bindVertexArray(vao);g.bindBuffer(g.ARRAY_BUFFER,buffer);
-        for(let i=0;i<field.count;i++){staging[i*3]=field.x[i];staging[i*3+1]=field.y[i];staging[i*3+2]=field.scale[i];}
-        g.bufferSubData(g.ARRAY_BUFFER,0,staging,0,field.count*3);
+        for(let i=0;i<field.count;i++){staging[i*4]=field.x[i];staging[i*4+1]=field.y[i];staging[i*4+2]=field.scale[i];staging[i*4+3]=field.opacity[i];}
+        g.bufferSubData(g.ARRAY_BUFFER,0,staging,0,field.count*4);
         g.uniform1f(maxDiameter,maxSize);g.uniform1f(diameter,Math.min(maxSize,Math.max(1,radius*2*pixelRatio)));
         const a=rgb(colors.primary),b=rgb(colors.custom?colors.secondary:colors.primary);
         g.uniform3f(primary,a[0],a[1],a[2]);g.uniform3f(secondary,b[0],b[1],b[2]);

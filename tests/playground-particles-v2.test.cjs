@@ -112,3 +112,60 @@ test("P03 3D pointer force affects Z and 30k simulation stays bounded",()=>{
   for(const a of [f.x,f.y,f.z])assert.ok(a.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
   for(const a of [f.vx,f.vy,f.vz])assert.ok(a.every(v=>Number.isFinite(v)&&Math.abs(v)<=2));
 });
+
+const {cameraFromValues,cameraGesture,cameraNavigationEnabled,DEFAULT_CAMERA,CAMERA_DEFAULTS}=load(root+"/camera.ts");
+test("P04 camera input bounds, legacy default and independent navigation modes",()=>{
+  assert.deepEqual(cameraFromValues({}),DEFAULT_CAMERA);
+  const c=cameraFromValues({cameraYaw:360,cameraPitch:100,cameraZoom:999,cameraPanX:-10,cameraPanY:NaN,cameraProjection:"orthographic"});
+  assert.equal(c.yaw,0);assert.equal(c.pitch,85);assert.equal(c.zoom,3);assert.equal(c.panX,-1);assert.equal(c.panY,0);assert.equal(c.projection,"orthographic");
+  assert.equal(cameraNavigationEnabled({dimension:"2d",navigationMode:"orbit"}),false);
+  assert.equal(cameraNavigationEnabled({dimension:"3d",navigationMode:"force"}),false);
+  assert.equal(cameraNavigationEnabled({dimension:"3d",navigationMode:"pan"}),true);
+});
+test("P04 orbit, pan, pinch and wheel update only camera values with bounded angles",()=>{
+  const v={...CAMERA_DEFAULTS,dimension:"3d",navigationMode:"orbit",autoOrbit:true};
+  const p=cameraGesture(v,{kind:"drag",dx:0.1,dy:0.2,scale:1},30);
+  assert.equal(p.cameraYaw,78);assert.equal(p.cameraPitch,20);assert.equal(p.autoOrbit,false);
+  assert.equal(p.cameraPanX,0);
+  const pan=cameraGesture({...v,navigationMode:"pan"},{kind:"drag",dx:0.1,dy:-0.2,scale:1});
+  assert.equal(pan.cameraPanX,0.1);assert.equal(pan.cameraPanY,-0.2);
+  const pinch=cameraGesture(v,{kind:"pinch",dx:0.1,dy:0,scale:1.5});assert.equal(pinch.cameraZoom,1.5);assert.equal(pinch.cameraPanX,0.1);
+  assert.equal(cameraGesture({...v,cameraZoom:2.8},{kind:"wheel",dx:0,dy:0,scale:2}).cameraZoom,3);
+  assert.deepEqual(cameraGesture({...v,navigationMode:"force"},{kind:"drag",dx:0.1,dy:0.1,scale:1}),{});
+});
+test("P04 inverse camera center-plane mapping works across angles, aspect ratios and projections",()=>{
+  for(const projection of ["perspective","orthographic"])for(const yaw of [0,90,179,359])for(const pitch of [-85,0,85]){
+    const c={...DEFAULT_CAMERA,yaw,pitch,projection,zoom:1.7,panX:0.15,panY:-0.1};
+    const p=screenToWorld(0.6,0.35,"3d",700,320,c),q=projectPoint(p,"3d",700,320,c);
+    assert.ok(Math.abs(q.x-0.6)<1e-8&&Math.abs(q.y-0.35)<1e-8);
+  }
+  const c={...DEFAULT_CAMERA,yaw:0,pitch:0,projection:"orthographic",zoom:2};
+  assert.equal(projectPoint({x:0.5,y:0.5,z:0.1},"3d",500,500,c).scale,2);
+  assert.equal(projectPoint({x:0.5,y:0.5,z:0.9},"3d",500,500,c).scale,2);
+  const noDepth={...c,projection:"perspective",attenuation:false};
+  assert.equal(projectPoint({x:0.5,y:0.5,z:0.9},"3d",500,500,noDepth).opacity,1);
+});
+test("P04 camera projections change rendered buffers without mutating XYZ physics",()=>{
+  const f=new ParticleField(MAX_PARTICLES,"cube",1,"3d"),p=new ProjectedParticles();
+  const before=[f.x.slice(),f.y.slice(),f.z.slice(),f.vx.slice(),f.vy.slice(),f.vz.slice()];
+  p.update(f,"3d",800,400);const x=p.x.slice(0,f.count);
+  const c={...DEFAULT_CAMERA,yaw:120,pitch:35,zoom:2,panX:0.1};p.update(f,"3d",800,400,c);
+  assert.notDeepEqual(p.x.slice(0,f.count),x);
+  assert.ok(p.opacity.every(v=>Number.isFinite(v)&&v>=0.4&&v<=1));
+  [f.x,f.y,f.z,f.vx,f.vy,f.vz].forEach((a,i)=>assert.deepEqual(a,before[i]));
+  const q=projectPoint({x:f.x[0],y:f.y[0],z:f.z[0]},"3d",800,400,c);
+  assert.ok(Math.abs(q.x-p.x[0])<1e-6&&Math.abs(q.opacity-p.opacity[0])<1e-6);
+});
+test("P04 renderer separates navigation from force and supports camera reset while paused",()=>{
+  const {particleRenderer}=load(root+"/renderer.ts");
+  const ctx=new Proxy({}, {set(t,k,v){t[k]=v;return true;},get(t,k){return t[k]??(()=>{});}});
+  const canvas={getContext:()=>ctx,width:320,height:320,dataset:{}};
+  const r=particleRenderer(canvas);
+  const frame={width:320,height:320,pixelRatio:1,delta:0,elapsed:0,values:{...CAMERA_DEFAULTS,dimension:"3d",navigationMode:"orbit",shape:"cube",count:1000,renderBackend:"canvas",speed:0,spring:8,damping:4,force:1,radius:0.2,size:1}};
+  try{
+    r.draw(frame);const patch=r.navigation.apply({kind:"drag",dx:0.2,dy:0.1,scale:1},frame.values);
+    r.draw({...frame,values:{...frame.values,...patch}});assert.equal(Number(canvas.dataset.cameraYaw),72);
+    r.draw({...frame,values:{...frame.values,autoOrbit:true},delta:0.05});assert.ok(Number(canvas.dataset.cameraYaw)>24);
+    r.draw(frame);assert.equal(Number(canvas.dataset.cameraYaw),24);assert.equal(canvas.dataset.particleCount,"1000");
+  }finally{r.dispose();}
+});

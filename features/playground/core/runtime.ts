@@ -10,7 +10,9 @@ export function pointerSample(x: number, y: number, previous?: PointerSample): P
   const nx = clamp(x), ny = clamp(y);
   return { x: nx, y: ny, dx: previous?.active ? Math.max(-0.2, Math.min(0.2, nx - previous.x)) : 0, dy: previous?.active ? Math.max(-0.2, Math.min(0.2, ny - previous.y)) : 0, active: true };
 }
+export type NavigationSample = {kind:"drag"|"pinch"|"wheel";dx:number;dy:number;scale:number};
 export type Renderer = {
+  navigation?: {enabled:(values:Values)=>boolean;apply:(sample:NavigationSample,values:Values)=>Values};
   pointer?: (sample: PointerSample) => void;
   cancelInteraction?: () => void;
   resize?: (width: number, height: number, pixelRatio: number) => void;

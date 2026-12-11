@@ -1,6 +1,7 @@
 import { paletteFor, alpha } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { ParticleField, type ParticleSettings, type Shape, type Dimension } from "./model";
+import { cameraFromValues, cameraGesture, cameraNavigationEnabled, wrapYaw } from "./camera";
 import { ProjectedParticles, screenToWorld } from "./projection";
 import { createGpuParticles, particleCount, type GpuParticles, type ParticleStatus } from "./gpu";
 export function createParticleRenderer(report?:(status:ParticleStatus)=>void):RendererFactory{return canvas=>{
@@ -9,6 +10,7 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
   let initialized=false,dimension:Dimension="2d";
   let shape:Shape="sphere",pointer:PointerSample|undefined,rotation=0,clear=true,lastBackground="",lastStatus="",gpu:GpuParticles|null=null,tried=false;
   let pending:PointerSample[]=[];
+  let orbit=0,lastYaw:unknown,lastAuto=false,lastNavigation="force";
   function status(s:ParticleStatus){
     const key=[s.backend,s.requested,s.active,s.limit].join("/");
     if(key===lastStatus)return;lastStatus=key;
@@ -16,6 +18,7 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
     report?.(s);
   }
   return {
+    navigation:{enabled:cameraNavigationEnabled,apply(gesture,values){const patch=cameraGesture(values,gesture,orbit);orbit=0;pending=[];pointer=undefined;clear=true;return patch;}},
     pointer(sample){pointer=sample;if(sample.active){if(pending.length>=16)pending.shift();pending.push(sample);}},
     cancelInteraction(){pending=[];pointer=undefined;},
     resize(){clear=true;},
@@ -27,16 +30,24 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
       if(!initialized){field.snap(nextShape,rotation,nextDimension);initialized=true;}
       if(shape!==nextShape||dimension!==nextDimension){shape=nextShape;dimension=nextDimension;clear=true;}
       if(canvas.dataset){canvas.dataset.particleDimension=dimension;canvas.dataset.particleFormation=shape;}
-      const worldPointer=(sample:PointerSample)=>({...sample,...screenToWorld(sample.x,sample.y,dimension,width,height)});
-      const dt=manualStep?1/120:delta;rotation=(rotation+dt*Number(values.speed))%(Math.PI*2);
+      const dt=manualStep?1/120:delta;
+      const navigating=cameraNavigationEnabled(values),navigation=navigating?String(values.navigationMode):"force";
+      if(lastNavigation!==navigation){pending=[];pointer=undefined;lastNavigation=navigation;}
+      if(navigating){pending=[];pointer=undefined;}
+      if(lastYaw!==values.cameraYaw||lastAuto!== (values.autoOrbit===true)){orbit=0;lastYaw=values.cameraYaw;lastAuto=values.autoOrbit===true;}
+      if(dimension==="3d"&&lastAuto&&dt>0)orbit=wrapYaw(orbit+Math.max(-60,Math.min(60,Number(values.orbitSpeed??12)||0))*dt);
+      const camera=cameraFromValues(values,orbit);
+      if(canvas.dataset){canvas.dataset.cameraYaw=String(camera.yaw);canvas.dataset.cameraPitch=String(camera.pitch);canvas.dataset.cameraZoom=String(camera.zoom);canvas.dataset.cameraProjection=camera.projection;canvas.dataset.cameraPanX=String(camera.panX);canvas.dataset.cameraPanY=String(camera.panY);}
+      const worldPointer=(sample:PointerSample)=>({...sample,...screenToWorld(sample.x,sample.y,dimension,width,height,camera)});
+      rotation=(rotation+dt*Number(values.speed))%(Math.PI*2);
       const settings:ParticleSettings={shape,dimension,spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:values.mode==="attract"?"attract":"repel",rotation};
       if(pending.length){for(const sample of pending)field.impulse(worldPointer(sample),settings);if(dt===0)field.step(1/60,settings);pending=[];}
       if(dt>0)field.step(dt,settings,pointer?worldPointer(pointer):undefined);
       const colors=paletteFor("particles",values),r=Number(values.size);
       if(lastBackground!==colors.background){clear=true;lastBackground=colors.background;}
-      projected.update(field,dimension,width,height);
+      projected.update(field,dimension,width,height,camera);
       if(info.backend==="webgl2"&&gpu&&!gpu.draw(projected,colors,r,pixelRatio,canvas.width,canvas.height)){
-        gpu.dispose();gpu=null;info=particleCount(Number(values.count),"canvas2d",values.renderQuality,width);field.resize(info.active,shape,rotation,dimension);projected.update(field,dimension,width,height);clear=true;
+        gpu.dispose();gpu=null;info=particleCount(Number(values.count),"canvas2d",values.renderQuality,width);field.resize(info.active,shape,rotation,dimension);projected.update(field,dimension,width,height,camera);clear=true;
       }
       status(info);
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);
@@ -44,13 +55,19 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
       if(info.backend==="webgl2"&&gpu){ctx.drawImage(gpu.canvas,0,0,width,height);}
       else{
         const groups=colors.custom?2:1;
-        for(let group=0;group<groups;group++){
-          ctx.fillStyle=group===0?colors.primary:colors.secondary;ctx.beginPath();
-          for(let i=group;i<field.count;i+=groups){const x=projected.x[i]*width,y=projected.y[i]*height,pr=r*projected.scale[i];ctx.moveTo(x+pr,y);ctx.arc(x,y,pr,0,Math.PI*2);}
+        const buckets=dimension==="3d"&&camera.attenuation?4:1;
+        for(let group=0;group<groups;group++)for(let bucket=0;bucket<buckets;bucket++){
+          ctx.fillStyle=group===0?colors.primary:colors.secondary;
+          ctx.globalAlpha=buckets===1?1:(bucket+1)/buckets;ctx.beginPath();
+          for(let i=group;i<field.count;i+=groups){
+            if(buckets>1&&Math.min(buckets-1,Math.floor(projected.opacity[i]*buckets))!==bucket)continue;
+            const x=projected.x[i]*width,y=projected.y[i]*height,pr=r*projected.scale[i];ctx.moveTo(x+pr,y);ctx.arc(x,y,pr,0,Math.PI*2);
+          }
           ctx.fill();
         }
+        ctx.globalAlpha=1;
       }
-      if(pointer?.active){ctx.strokeStyle=colors.custom?alpha(colors.secondary,0.6):"rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*(dimension==="3d"?Math.min(width,height):width),settings.radius*(dimension==="3d"?Math.min(width,height):height),0,0,Math.PI*2);ctx.stroke();}
+      if(pointer?.active){ctx.strokeStyle=colors.custom?alpha(colors.secondary,0.6):"rgba(255,255,255,0.35)";ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(pointer.x*width,pointer.y*height,settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:width),settings.radius*(dimension==="3d"?Math.min(width,height)*camera.zoom:height),0,0,Math.PI*2);ctx.stroke();}
     },
     dispose(){pending=[];pointer=undefined;gpu?.dispose();gpu=null;},
   };

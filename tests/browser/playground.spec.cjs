@@ -431,3 +431,50 @@ test("P03 3D formation morphs on the existing canvas with real pixel changes",as
   await expect(canvas).toHaveAttribute("data-identity","particle-3d");
   await expect(canvas).toHaveAttribute("data-particle-count","1000");
 });
+
+test("P04 paused 3D camera navigation, zoom, projection and reset preserve canvas",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Render backend",{exact:true}).selectOption("canvas");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Navigation mode",{exact:true}).selectOption("orbit");
+  await canvas.evaluate(el=>el.dataset.identity="camera-p04");
+  const yaw=shell.getByRole("slider",{name:"Camera yaw (°)",exact:true});
+  await yaw.fill("90");await expect(canvas).toHaveAttribute("data-camera-yaw","90");
+  await shell.getByRole("slider",{name:"Camera zoom",exact:true}).fill("1.5");
+  await expect(canvas).toHaveAttribute("data-camera-zoom","1.5");
+  await shell.getByLabel("Camera projection",{exact:true}).selectOption("orthographic");
+  await expect(canvas).toHaveAttribute("data-camera-projection","orthographic");
+  await canvas.scrollIntoViewIfNeeded();
+  const box=await canvas.boundingBox();
+  // Pointer events are delivered via the same capture path as mouse/touch.
+  await canvas.dispatchEvent("pointerdown",{pointerId:51,pointerType:"touch",button:0,clientX:box.x+box.width/2,clientY:box.y+box.height/2,bubbles:true});
+  await canvas.dispatchEvent("pointermove",{pointerId:51,pointerType:"touch",clientX:box.x+box.width/2+35,clientY:box.y+box.height/2+10,bubbles:true});
+  await canvas.dispatchEvent("pointerup",{pointerId:51,pointerType:"touch",button:0,bubbles:true});
+  await expect.poll(async()=>Number(await yaw.inputValue())).toBeGreaterThan(90);
+  await canvas.dispatchEvent("wheel",{deltaY:-120,deltaMode:0,bubbles:true,cancelable:true});
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-camera-zoom"))).toBeGreaterThan(1.5);
+  await shell.getByRole("button",{name:"Reset camera",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-camera-yaw","24");
+  await expect(canvas).toHaveAttribute("data-camera-zoom","1");
+  await expect(canvas).toHaveAttribute("data-camera-projection","perspective");
+  await expect(canvas).toHaveAttribute("data-particle-dimension","3d");
+  await expect(canvas).toHaveAttribute("data-identity","camera-p04");
+  await expect(canvas).toHaveAttribute("data-particle-count","1000");
+});
+test("P04 two-pointer pinch in pan mode updates camera and cancels cleanly",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Navigation mode",{exact:true}).selectOption("pan");
+  await canvas.scrollIntoViewIfNeeded();const b=await canvas.boundingBox(),cx=b.x+b.width/2,cy=b.y+b.height/2;
+  const event=(kind,id,x,y)=>canvas.dispatchEvent(kind,{pointerId:id,pointerType:"touch",button:0,clientX:x,clientY:y,bubbles:true});
+  await event("pointerdown",61,cx-30,cy);await event("pointerdown",62,cx+30,cy);
+  await event("pointermove",62,cx+60,cy);
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-camera-zoom"))).toBeGreaterThan(1.2);
+  await event("pointercancel",61,cx-30,cy);await event("pointercancel",62,cx+60,cy);
+  const zoom=await canvas.getAttribute("data-camera-zoom");
+  await event("pointermove",62,cx+90,cy);
+  await expect(canvas).toHaveAttribute("data-camera-zoom",zoom);
+  await shell.getByLabel("Navigation mode",{exact:true}).selectOption("force");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await expect(canvas).toHaveAttribute("data-camera-zoom",zoom);
+});

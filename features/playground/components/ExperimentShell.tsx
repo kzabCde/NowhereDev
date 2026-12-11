@@ -13,7 +13,7 @@ import { withPalette } from "../core/colors";
 
 const button = "min-h-11 border border-border bg-background px-3 py-2 text-sm transition-colors hover:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
-export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset, scenarios }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void; scenarios?: readonly {id:string;label:LocalizedText;values:Values}[] }) {
+export default function ExperimentShell({ slug, schema: baseSchema, factory, interactive = false, toolbar, stepLabel, revision = 0, onReset, scenarios, parameterActions }: { slug: string; schema: readonly Parameter[]; factory: RendererFactory; interactive?: boolean; toolbar?: ReactNode; stepLabel?: LocalizedText; revision?: number; onReset?: () => void; scenarios?: readonly {id:string;label:LocalizedText;values:Values}[]; parameterActions?:readonly {id:string;label:LocalizedText;values:Values}[] }) {
   const { language } = useLanguage();
   const th = language === "th";
   const schema = useMemo(() => withPalette(baseSchema, slug), [baseSchema, slug]);
@@ -32,7 +32,7 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
   const exitButton = useRef<HTMLButtonElement>(null);
   const wasImmersive = useRef(false);
   const immersive = full || expanded;
-  const { canvasRef, error, interact, stepOnce } = useExperimentCanvas(factory, values, playing, resetToken, frameInterval(slug), revision, immersive);
+  const { canvasRef, error, interact, stepOnce } = useExperimentCanvas(factory, values, playing, resetToken, frameInterval(slug), revision, immersive, patch=>setValues(current=>({...current,...patch})));
 
   useEffect(() => {
     try { setPresets(parsePresets(localStorage.getItem(presetKey(slug)), schema)); }
@@ -136,6 +136,7 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
         <button className={button} type="button" onClick={() => setValues((current) => randomizeValues(schema, current))}>{th ? "สุ่มค่า" : "Randomize"}</button>
         <button ref={fullButton} className={button} type="button" aria-pressed={immersive} onClick={toggleFullscreen}>{th ? "เต็มจอ" : "Fullscreen"}</button>
         {interactive && <button className={button} type="button" disabled={error} onClick={() => interact.current()}>{th ? "โต้ตอบที่จุดกลาง" : "Interact at center"}</button>}
+        {parameterActions?.map(action=><button key={action.id} className={button} type="button" onClick={()=>setValues(current=>normalizeValues(schema,{...current,...action.values}))}>{action.label[language]}</button>)}
         {stepLabel && <button className={button} type="button" disabled={error} onClick={() => stepOnce.current()}>{stepLabel[language]}</button>}
         {reduced && <p className="text-xs text-muted-foreground">{th ? "เปิดโหมดลดการเคลื่อนไหว" : "Reduced motion is enabled."}</p>}
       </div>

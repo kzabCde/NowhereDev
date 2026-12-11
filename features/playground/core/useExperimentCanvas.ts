@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { canvasSize, frameDelta, pointerSample, type PointerSample, type Renderer, type RendererFactory } from "./runtime";
+import { canvasSize, frameDelta, pointerSample, type NavigationSample, type PointerSample, type Renderer, type RendererFactory } from "./runtime";
 import type { Values } from "./parameters";
 
-export function useExperimentCanvas(factory: RendererFactory, values: Values, playing: boolean, resetToken: number, minFrameInterval = 0, revision = 0, immersive = false) {
+export function useExperimentCanvas(factory: RendererFactory, values: Values, playing: boolean, resetToken: number, minFrameInterval = 0, revision = 0, immersive = false, onNavigation?: (patch: Values) => void) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef({ values, playing, immersive });
+  const navigationChange=useRef(onNavigation);
+  useEffect(()=>{navigationChange.current=onNavigation;},[onNavigation]);
   const invalidate = useRef<() => void>(() => {});
   const interact = useRef<() => void>(() => {});
   const stepOnce = useRef<() => void>(() => {});
@@ -83,15 +85,58 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       sample = pointerSample((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height, sample);
       deliver(sample);
     };
+    // Optional camera navigation is isolated from existing single-pointer tools.
+    const navPoints=new Map<number,{x:number;y:number}>();
+    const navigationEnabled=()=>!!renderer?.navigation?.enabled(latest.current.values);
+    const navApply=(gesture:NavigationSample)=>{
+      if(stopped||!renderer?.navigation||!navigationEnabled())return;
+      try{
+        const patch=renderer.navigation.apply(gesture,latest.current.values);
+        latest.current={...latest.current,values:{...latest.current.values,...patch}};
+        navigationChange.current?.(patch);schedule();
+      }catch{fail();}
+    };
+    const clearNavigation=()=>{
+      const ids=[...navPoints.keys()];navPoints.clear();
+      for(const id of ids){try{if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}catch{}}
+    };
     const down = (event: PointerEvent) => {
+      if(navigationEnabled()&&activeId===null&&event.button===0){
+        if(navPoints.size>=2)return;
+        navPoints.set(event.pointerId,{x:event.clientX,y:event.clientY});
+        try{canvas.setPointerCapture(event.pointerId);}catch{}
+        return;
+      }
+      if(navPoints.size)return;
       if (!renderer?.pointer || activeId !== null || event.button !== 0) return;
       activeId = event.pointerId;
       sample = undefined;
       try { canvas.setPointerCapture(event.pointerId); } catch { /* pointer may already be gone */ }
       updatePointer(event);
     };
-    const move = (event: PointerEvent) => { if (event.pointerId === activeId) updatePointer(event); };
+    const move = (event: PointerEvent) => {
+      const old=navPoints.get(event.pointerId);
+      if(old){
+        if(!navigationEnabled()){clearNavigation();return;}
+        const side=Math.max(1,Math.min(size.width,size.height)),next={x:event.clientX,y:event.clientY};
+        const other=[...navPoints.entries()].find(([id])=>id!==event.pointerId)?.[1];
+        navPoints.set(event.pointerId,next);
+        if(other){
+          const before=Math.hypot(old.x-other.x,old.y-other.y),after=Math.hypot(next.x-other.x,next.y-other.y);
+          navApply({kind:"pinch",dx:(next.x-old.x)/side/2,dy:(next.y-old.y)/side/2,scale:before>4?after/before:1});
+        }else navApply({kind:"drag",dx:(next.x-old.x)/side,dy:(next.y-old.y)/side,scale:1});
+        return;
+      }
+      if(event.pointerId===activeId)updatePointer(event);
+    };
+    const wheel=(event:WheelEvent)=>{
+      if(!navigationEnabled())return;
+      event.preventDefault();
+      const dy=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?size.height:1);
+      navApply({kind:"wheel",dx:0,dy:0,scale:Math.exp(Math.max(-0.7,Math.min(0.7,-dy*0.002)))});
+    };
     const release = (cancelled = true) => {
+      clearNavigation();
       const id = activeId;
       activeId = null;
       if (sample) {
@@ -101,7 +146,15 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       sample = undefined;
       if (id !== null) { try { if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id); } catch {} }
     };
-    const up = (event: PointerEvent) => { if (event.pointerId === activeId) { if (event.type === "pointerup") updatePointer(event); release(event.type !== "pointerup"); } };
+    const up = (event: PointerEvent) => {
+      if(navPoints.has(event.pointerId)){
+        if(event.type!=="pointerup"){clearNavigation();return;}
+        navPoints.delete(event.pointerId);
+        try{if(canvas.hasPointerCapture(event.pointerId))canvas.releasePointerCapture(event.pointerId);}catch{}
+        return;
+      }
+      if(event.pointerId===activeId){if(event.type==="pointerup")updatePointer(event);release(event.type!=="pointerup");}
+    };
     const blur = () => release();
     const visibility = () => { if (document.hidden) { release(); cancel(); } else schedule(); };
     const onMotion = () => { cancel(); schedule(); };
@@ -118,6 +171,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
           deliver(center);
           deliver({ ...center, active: false });
         };
+        if(renderer.navigation)canvas.addEventListener("wheel",wheel,{passive:false});
         canvas.addEventListener("pointerdown", down);
         canvas.addEventListener("pointermove", move);
         canvas.addEventListener("pointerup", up);
@@ -150,6 +204,7 @@ export function useExperimentCanvas(factory: RendererFactory, values: Values, pl
       invalidate.current = () => {};
       interact.current = () => {};
       stepOnce.current = () => {};
+      canvas.removeEventListener("wheel",wheel);
       canvas.removeEventListener("pointerdown", down);
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("pointerup", up);
