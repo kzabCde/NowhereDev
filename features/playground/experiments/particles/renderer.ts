@@ -7,16 +7,17 @@ export const particleRenderer:RendererFactory=(canvas)=>{
   let pending:PointerSample[]=[];
   return {
     pointer(sample){pointer=sample;if(sample.active){if(pending.length>=16)pending.shift();pending.push(sample);}},
+    cancelInteraction(){pending=[];pointer=undefined;},
     resize(){clear=true;},
-    draw({width,height,pixelRatio,delta,values}){
+    draw({width,height,pixelRatio,delta,values,manualStep}){
       const nextShape=values.shape as Shape,count=Number(values.count);
-      if(field.count!==count){field=new ParticleField(count,nextShape);shape=nextShape;clear=true;}
+      if(field.count!==count){field.resize(count,nextShape,rotation);clear=true;}
       if(shape!==nextShape){shape=nextShape;if(delta===0)field.snap(shape,rotation);clear=true;}
       rotation+=delta*Number(values.speed);
       const settings:ParticleSettings={shape,spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:values.mode==="attract"?"attract":"repel",rotation};
       // Paused input is a single explicit simulation step, never an animation loop.
       if(pending.length){for(const sample of pending)field.impulse(sample,settings);if(delta===0)field.step(1/60,settings);pending=[];}
-      if(delta>0)field.step(delta,settings,pointer);
+      if(delta>0||manualStep)field.step(manualStep?1/120:delta,settings,pointer);
       const colors=paletteFor("particles",values);
       if(lastBackground!==colors.background){clear=true;lastBackground=colors.background;}
       ctx.setTransform(pixelRatio,0,0,pixelRatio,0,0);

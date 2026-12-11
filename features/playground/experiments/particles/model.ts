@@ -1,9 +1,10 @@
+import { MAX_PARTICLES, CPU_PARTICLE_LIMIT, PARTICLE_STEP, MAX_SUBSTEPS, boundedCount, seededRandom, SpatialHash } from "./pool";
 import type { Parameter } from "../../core/parameters";
 import type { PointerSample } from "../../core/runtime";
 const option=(value:string,en:string,th:string)=>({value,label:{en,th}});
 export const particleSchema:readonly Parameter[]=[
   {id:"shape",kind:"select",label:{en:"Target shape",th:"รูปทรงเป้าหมาย"},initial:"sphere",options:[option("sphere","Sphere projection","ทรงกลม"),option("ring","Ring","วงแหวน"),option("spiral","Spiral","เกลียว"),option("grid","Grid","ตาราง")]},
-  {id:"count",kind:"range",label:{en:"Particles",th:"จำนวนอนุภาค"},min:100,max:3000,step:100,initial:1000},
+  {id:"count",kind:"range",label:{en:"Particles",th:"จำนวนอนุภาค"},min:100,max:CPU_PARTICLE_LIMIT,step:100,initial:1000},
   {id:"mode",kind:"select",label:{en:"Pointer force",th:"แรงจากตัวชี้"},initial:"repel",options:[option("attract","Attract","ดึงดูด"),option("repel","Repel","ผลัก")]},
   {id:"force",kind:"range",label:{en:"Force strength",th:"ความแรง"},min:0.1,max:3,step:0.1,initial:1.5},
   {id:"radius",kind:"range",label:{en:"Influence radius",th:"รัศมีอิทธิพล"},min:0.05,max:0.5,step:0.025,initial:0.2},
@@ -29,46 +30,92 @@ export function targetPoint(shape:Shape,i:number,count:number,rotation=0):[numbe
   return [0.5+x*Math.cos(rotation)-y*Math.sin(rotation),0.5+x*Math.sin(rotation)+y*Math.cos(rotation)];
 }
 export class ParticleField {
-  readonly count:number;
-  readonly x:Float32Array;readonly y:Float32Array;readonly vx:Float32Array;readonly vy:Float32Array;
-  constructor(count:number,shape:Shape){
-    this.count=Math.max(1,Math.min(3000,Math.floor(Number.isFinite(count)?count:1000)));
-    this.x=new Float32Array(this.count);this.y=new Float32Array(this.count);this.vx=new Float32Array(this.count);this.vy=new Float32Array(this.count);
-    this.snap(shape,0);
+  private readonly positionsX=new Float32Array(MAX_PARTICLES);
+  private readonly positionsY=new Float32Array(MAX_PARTICLES);
+  private readonly velocityX=new Float32Array(MAX_PARTICLES);
+  private readonly velocityY=new Float32Array(MAX_PARTICLES);
+  private readonly baseX=new Float32Array(MAX_PARTICLES);
+  private readonly baseY=new Float32Array(MAX_PARTICLES);
+  private active=0;
+  private targetShape:Shape|undefined;
+  private targetCount=0;
+  private accumulator=0;
+  private readonly phase:Float32Array;
+  private readonly grid=new SpatialHash();
+  x:Float32Array; y:Float32Array; vx:Float32Array; vy:Float32Array;
+  get count(){return this.active;}
+  constructor(count:number,shape:Shape,seed=1){
+    const random=seededRandom(seed);this.phase=new Float32Array(MAX_PARTICLES);
+    for(let i=0;i<MAX_PARTICLES;i++)this.phase[i]=random()*TAU;
+    this.x=this.positionsX.subarray(0,0);this.y=this.positionsY.subarray(0,0);
+    this.vx=this.velocityX.subarray(0,0);this.vy=this.velocityY.subarray(0,0);
+    this.resize(count,shape,0);
+  }
+  private targets(shape:Shape){
+    if(this.targetShape===shape&&this.targetCount===this.active)return;
+    this.targetShape=shape;this.targetCount=this.active;
+    for(let i=0;i<this.active;i++){
+      const p=targetPoint(shape,i,this.active);
+      this.baseX[i]=p[0]-0.5;this.baseY[i]=p[1]-0.5;
+    }
+  }
+  resize(count:number,shape:Shape,rotation:number){
+    const n=boundedCount(count),old=this.active;
+    if(n===old)return;
+    this.active=n;
+    this.x=this.positionsX.subarray(0,n);this.y=this.positionsY.subarray(0,n);
+    this.vx=this.velocityX.subarray(0,n);this.vy=this.velocityY.subarray(0,n);
+    this.targets(shape);
+    const c=Math.cos(rotation),s=Math.sin(rotation);
+    for(let i=old;i<n;i++){
+      this.x[i]=0.5+this.baseX[i]*c-this.baseY[i]*s;
+      this.y[i]=0.5+this.baseX[i]*s+this.baseY[i]*c;
+      this.vx[i]=0;this.vy[i]=0;
+    }
   }
   snap(shape:Shape,rotation:number){
-    for(let i=0;i<this.count;i++){const [x,y]=targetPoint(shape,i,this.count,rotation);this.x[i]=x;this.y[i]=y;}
-    this.vx.fill(0);this.vy.fill(0);
+    this.targets(shape);
+    const c=Math.cos(rotation),s=Math.sin(rotation);
+    for(let i=0;i<this.count;i++){
+      this.x[i]=0.5+this.baseX[i]*c-this.baseY[i]*s;
+      this.y[i]=0.5+this.baseX[i]*s+this.baseY[i]*c;
+    }
+    this.vx.fill(0);this.vy.fill(0);this.accumulator=0;
   }
   impulse(pointer:PointerSample,settings:ParticleSettings){
-    if(!pointer.active)return;
-    for(let i=0;i<this.count;i++){
+    if(!pointer.active||![pointer.x,pointer.y,settings.radius,settings.force].every(Number.isFinite)||settings.radius<=0)return;
+    const radius=Math.min(0.5,settings.radius),force=Math.max(0,Math.min(3,settings.force));
+    this.grid.rebuild(this.x,this.y,this.count);
+    this.grid.query(this.x,this.y,pointer.x,pointer.y,radius,i=>{
       const dx=pointer.x-this.x[i],dy=pointer.y-this.y[i],d=Math.hypot(dx,dy);
-      if(d>=settings.radius)continue;
-      const dir=settings.mode==="attract"?1:-1,scale=dir*settings.force*(1-d/settings.radius)*0.09;
-      const a=i*2.399963229728653;
-      this.vx[i]+=scale*(d>1e-6?dx/d:Math.cos(a));this.vy[i]+=scale*(d>1e-6?dy/d:Math.sin(a));
-    }
+      const scale=(settings.mode==="attract"?1:-1)*force*(1-d/radius)*0.09;
+      this.vx[i]=Math.max(-2,Math.min(2,this.vx[i]+scale*(d>1e-6?dx/d:Math.cos(this.phase[i]))));
+      this.vy[i]=Math.max(-2,Math.min(2,this.vy[i]+scale*(d>1e-6?dy/d:Math.sin(this.phase[i]))));
+    });
   }
   step(dt:number,settings:ParticleSettings,pointer?:PointerSample){
     if(!Number.isFinite(dt)||dt<=0)return;
-    dt=Math.min(dt,0.05);
-    const drag=Math.exp(-settings.damping*dt);
-    for(let i=0;i<this.count;i++){
-      const [tx,ty]=targetPoint(settings.shape,i,this.count,settings.rotation);
-      let ax=(tx-this.x[i])*settings.spring,ay=(ty-this.y[i])*settings.spring;
-      if(pointer?.active){
-        const dx=pointer.x-this.x[i],dy=pointer.y-this.y[i],d=Math.hypot(dx,dy);
-        if(d>1e-6&&d<settings.radius){
-          const scale=(settings.mode==="attract"?1:-1)*settings.force*(1-d/settings.radius)/d;
-          ax+=dx*scale;ay+=dy*scale;
+    this.accumulator+=Math.min(dt,0.05);
+    this.targets(settings.shape);
+    const clamp=(v:number,min:number,max:number,fallback:number)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:fallback));
+    const spring=clamp(settings.spring,0,20,8),damping=clamp(settings.damping,0,10,4),force=clamp(settings.force,0,3,1.5),radius=clamp(settings.radius,0.05,0.5,0.2);
+    const angle=Number.isFinite(settings.rotation)?settings.rotation:0,c=Math.cos(angle),s=Math.sin(angle);
+    const drag=Math.exp(-damping*PARTICLE_STEP),h=PARTICLE_STEP,active=pointer?.active&&Number.isFinite(pointer.x)&&Number.isFinite(pointer.y);
+    for(let sub=0;this.accumulator+1e-10>=h&&sub<MAX_SUBSTEPS;sub++){
+      this.accumulator=Math.max(0,this.accumulator-h);
+      for(let i=0;i<this.count;i++){
+        const tx=0.5+this.baseX[i]*c-this.baseY[i]*s,ty=0.5+this.baseX[i]*s+this.baseY[i]*c;
+        let ax=(tx-this.x[i])*spring,ay=(ty-this.y[i])*spring;
+        if(active&&pointer){
+          const dx=pointer.x-this.x[i],dy=pointer.y-this.y[i],d2=dx*dx+dy*dy;
+          if(d2>1e-12&&d2<radius*radius){const d=Math.sqrt(d2),scale=(settings.mode==="attract"?1:-1)*force*(1-d/radius)/d;ax+=dx*scale;ay+=dy*scale;}
         }
+        this.vx[i]=Math.max(-2,Math.min(2,(this.vx[i]+ax*h)*drag));
+        this.vy[i]=Math.max(-2,Math.min(2,(this.vy[i]+ay*h)*drag));
+        this.x[i]+=this.vx[i]*h;this.y[i]+=this.vy[i]*h;
+        if(this.x[i]<0||this.x[i]>1){this.x[i]=Math.max(0,Math.min(1,this.x[i]));this.vx[i]*=-0.4;}
+        if(this.y[i]<0||this.y[i]>1){this.y[i]=Math.max(0,Math.min(1,this.y[i]));this.vy[i]*=-0.4;}
       }
-      this.vx[i]=Math.max(-2,Math.min(2,(this.vx[i]+ax*dt)*drag));
-      this.vy[i]=Math.max(-2,Math.min(2,(this.vy[i]+ay*dt)*drag));
-      this.x[i]+=this.vx[i]*dt;this.y[i]+=this.vy[i]*dt;
-      if(this.x[i]<0||this.x[i]>1){this.x[i]=Math.max(0,Math.min(1,this.x[i]));this.vx[i]*=-0.4;}
-      if(this.y[i]<0||this.y[i]>1){this.y[i]=Math.max(0,Math.min(1,this.y[i]));this.vy[i]*=-0.4;}
     }
   }
 }

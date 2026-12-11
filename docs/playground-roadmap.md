@@ -96,3 +96,8 @@ Six built-in scenario presets restart and pause the world; manual controls remai
 
 ### G08 regression follow-up
 G08 PR run 48599566524: 78 passed, 2 skipped, 4 failed; push run 48599549757: 79 passed, 2 skipped, 3 failed. Unit/build/Vercel passed. Gravity motion timeouts are consistent with the enlarged scenario/telemetry toolbar placing canvas offscreen (offscreen suspension intentional). Explicit Play reveals a mostly offscreen canvas; motion test requires viewport visibility, >2px body displacement, and exact counts before/after reset. WebKit RGB tests intermittently failed after native color input fill; commit and blur inputs, scroll to fullscreen control, use touch tap on WebKit, assert immersive state and actual hidden settings, then recheck RGB. Native picker focus/scroll is a suspected cause, not confirmed. Multiplication fullscreen case now verifies fresh HUD removal and restored count rather than stale text. No new retries, skips or timeout increases. Full CI rerun required.
+
+## Particle Theory V2 — P01–P08
+- P01: reusable 30,000-slot typed-array XY/velocity/target pool, active views and prefix-preserving resize, fixed 120 Hz with six-substep cap, cached base formations, bounded uniform spatial hash for pointer impulses, seeded direction at coincident pointer, cancellation/manual step. Canvas UI limit 5,000 until GPU milestone. P03 adds Z; no emitters or image/text scope.
+- P02: WebGL2 point renderer with Canvas 2D fallback and quality limits; preserve shared presentation canvas for export.
+- P03–P08: XYZ formation, camera, force fields, persistent points, interaction tools, final regression.
