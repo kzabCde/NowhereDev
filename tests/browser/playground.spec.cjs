@@ -89,22 +89,39 @@ test("gravity pointer tap spawns and cancellation does not spawn",async({page})=
   await canvas.tap({position:{x:80,y:80}}).catch(()=>canvas.click({position:{x:80,y:80}}));
   await expect(canvas).toHaveAttribute("data-body-count","10/60 BODIES");
 });
-test("video capture downloads a nonempty supported container or reports unsupported",async({page})=>{
-  const {shell,canvas}=await open(page,"formula");
-  const supported=await canvas.evaluate(el=>typeof el.captureStream==="function"&&typeof MediaRecorder!=="undefined"&&["video/webm;codecs=vp8","video/webm;codecs=vp9","video/webm","video/mp4"].some(t=>MediaRecorder.isTypeSupported(t)));
+for(const slug of slugs)test(slug+" video export is genuine MP4 or explicitly unavailable",async({page})=>{
+  const {shell,canvas}=await open(page,slug);
+  const supported=await canvas.evaluate(el=>typeof el.captureStream==="function"&&typeof MediaRecorder!=="undefined"&&["video/mp4;codecs=avc1","video/mp4;codecs=avc1.420034","video/mp4"].some(t=>MediaRecorder.isTypeSupported(t)));
   await shell.getByRole("button",{name:"Play",exact:true}).click();
-  const record=shell.getByRole("button",{name:"Record video"});
-  if(!supported){await expect(record).toBeDisabled();return;}
+  const record=shell.getByRole("button",{name:"Record video MP4",exact:true});
+  if(!supported){await expect(record).toBeDisabled();await expect(shell.getByText("Native MP4 recording unavailable in this browser; PNG remains available.")).toBeVisible();return;}
   await record.click();
   await canvas.scrollIntoViewIfNeeded();
   await page.waitForTimeout(1200);
-  await shell.getByRole("button",{name:"Stop recording"}).click();
+  await shell.getByRole("button",{name:"Stop recording",exact:true}).click();
   const link=shell.getByRole("link",{name:"Download export"});
   await expect(link).toBeVisible();
-  const data=await link.evaluate(async el=>{const b=await(await fetch(el.href)).blob();return {type:b.type,size:b.size,name:el.download};});
-  expect(data.size).toBeGreaterThan(100);
-  expect(data.type).toMatch(/^video\/(webm|mp4)/);
-  expect(data.name).toMatch(/\.(webm|mp4)$/);
+  const data=await link.evaluate(async el=>{
+    const b=await(await fetch(el.href)).blob(),v=new DataView(await b.arrayBuffer()),boxes=[];
+    for(let i=0;i+8<=v.byteLength;){
+      let n=v.getUint32(i),header=8;const type=String.fromCharCode(...Array.from({length:4},(_,j)=>v.getUint8(i+4+j)));
+      if(n===1){if(i+16>v.byteLength||v.getUint32(i+8)!==0)break;n=v.getUint32(i+12);header=16;}else if(n===0)n=v.byteLength-i;
+      if(n<header||n>v.byteLength-i)break;
+      boxes.push(type);i+=n;
+    }
+    return {type:b.type,size:b.size,name:el.download,boxes};
+  });
+  expect(data.size).toBeGreaterThan(100);expect(data.type).toBe("video/mp4");expect(data.name).toMatch(/\.mp4$/);
+  expect(data.boxes).toEqual(expect.arrayContaining(["ftyp","moov","mdat"]));
+});
+test("WebM-only capability cannot produce a renamed MP4; PNG remains available",async({page})=>{
+  await page.addInitScript(()=>{if(typeof MediaRecorder!=="undefined")MediaRecorder.isTypeSupported=m=>m.startsWith("video/webm");});
+  const {shell}=await open(page,"formula");
+  await shell.getByRole("button",{name:"Play",exact:true}).click();
+  await expect(shell.getByRole("button",{name:"Record video MP4",exact:true})).toBeDisabled();
+  await expect(shell.getByText("Native MP4 recording unavailable in this browser; PNG remains available.")).toBeVisible();
+  await shell.getByRole("button",{name:"Export PNG",exact:true}).click();
+  await expect(shell.getByRole("link",{name:"Download export"})).toHaveAttribute("download",/\.png$/);
 });
 test("audio microphone permission and reset release real browser fake-device tracks",async({page,browserName,context})=>{
   test.skip(browserName!=="chromium","Fake microphone device configured only for Chromium");
