@@ -13,13 +13,17 @@ export default function ControlPanel({ schema, values, onChange, language, group
   const renderFields=(fields:readonly Parameter[])=>fields.map((field) => {
       if (field.kind === "color" && values.palette !== "custom") return null;
       const id = prefix + field.id;
+      // Keep the native checkbox and its entire touch target in one stable label.
+      if(field.kind === "toggle")return <label key={field.id} htmlFor={id} className="flex min-h-11 min-w-0 cursor-pointer touch-manipulation items-center justify-between gap-3 py-2 text-sm font-medium">
+        <span className="min-w-0 break-words">{field.label[language]}</span>
+        <input id={id} type="checkbox" className="h-7 w-7 shrink-0 cursor-pointer accent-primary" checked={values[field.id] === true} onChange={(e)=>onChange(field,e.currentTarget.checked)}/>
+      </label>;
       return <div key={field.id} className="min-w-0">
         <label htmlFor={id} className="flex items-center justify-between gap-2 text-sm font-medium">
           <span>{field.label[language]}</span>
           {field.kind === "range" && <span aria-hidden="true" className="font-mono text-xs tabular-nums text-muted-foreground">{String(values[field.id])}</span>}
         </label>
         {field.kind === "range" && <input id={id} type="range" className="mt-2 h-11 w-full accent-primary" min={field.min} max={field.max} step={field.step} value={Number(values[field.id])} onChange={(e) => onChange(field, e.currentTarget.valueAsNumber)} />}
-        {field.kind === "toggle" && <input id={id} type="checkbox" className="mt-2 h-7 w-7 accent-primary" checked={values[field.id] === true} onChange={(e) => onChange(field, e.currentTarget.checked)} />}
         {field.kind === "select" && <select id={id} className={inputClass} value={String(values[field.id])} onChange={(e) => onChange(field, e.currentTarget.value)}>{field.options.map((option) => <option key={option.value} value={option.value}>{option.label[language]}</option>)}</select>}
         {field.kind === "color" && <div className="mt-2 space-y-2">
           <div className="flex items-center gap-3">

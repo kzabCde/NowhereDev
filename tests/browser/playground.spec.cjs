@@ -285,7 +285,11 @@ test("gravity multiplication fills user cap from real bounces and preserves coun
     };
   });
   await shell.getByRole("slider",{name:"Body limit",exact:true}).fill("10");
-  await shell.getByRole("checkbox",{name:"Multiply on collision",exact:true}).check();
+  const multiply=shell.getByRole("checkbox",{name:"Multiply on collision",exact:true});
+  await multiply.scrollIntoViewIfNeeded();
+  await expect(multiply).toBeInViewport();
+  await multiply.check();
+  await expect(multiply).toBeChecked();
   await shell.getByRole("slider",{name:"Spawn chance (%)",exact:true}).fill("100");
   await shell.getByRole("slider",{name:"New bodies per collision",exact:true}).fill("5");
   await shell.getByRole("button",{name:"Play",exact:true}).click();
@@ -631,4 +635,26 @@ test("P08 3D particle presentation exports native MP4 with decodable video when 
     }finally{v.pause();v.removeAttribute("src");v.load();}
   });
   expect(video.width).toBeGreaterThan(0);expect(video.height).toBeGreaterThan(0);expect(video.bright).toBeGreaterThan(10);
+});
+
+test("playground toggle labels accept touch or mouse and preserve native keyboard toggling",async({page,browserName})=>{
+  const {shell}=await open(page,"gravity");
+  expect(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior)).toBe("auto");
+  await shell.getByRole("slider",{name:"Body limit",exact:true}).fill("20");
+  const toggle=shell.getByRole("checkbox",{name:"Multiply on collision",exact:true});
+  const label=shell.locator("label").filter({has:toggle});
+  await expect(toggle).not.toBeChecked();
+  await label.scrollIntoViewIfNeeded();
+  await expect(toggle).toBeInViewport();
+  const text=label.getByText("Multiply on collision",{exact:true});
+  if(browserName==="webkit")await text.tap();else await text.click();
+  await expect(toggle).toBeChecked();
+  await toggle.focus();
+  await toggle.press("Space");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+  await shell.getByRole("button",{name:"Reset",exact:true}).click();
+  await expect(toggle).not.toBeChecked();
+  await noOverflow(page);
 });

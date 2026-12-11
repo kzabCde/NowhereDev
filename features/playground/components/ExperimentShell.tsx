@@ -129,7 +129,7 @@ export default function ExperimentShell({ slug, schema: baseSchema, factory, int
   };
 
   return (
-    <div ref={root} data-testid="experiment-workspace" data-immersive={immersive ? "true" : "false"} role={immersive ? "dialog" : undefined} aria-modal={immersive ? true : undefined} aria-label={immersive ? (th ? "พื้นที่ทดลองเต็มจอ" : "Expanded experiment workspace") : undefined} className={immersive ? `isolate h-full w-full overflow-hidden bg-[#101315] ${expanded ? "fixed inset-0 z-[100]" : "relative"}` : "border border-border bg-background"}>
+    <div ref={root} data-testid="experiment-workspace" data-playground-workspace="" data-immersive={immersive ? "true" : "false"} role={immersive ? "dialog" : undefined} aria-modal={immersive ? true : undefined} aria-label={immersive ? (th ? "พื้นที่ทดลองเต็มจอ" : "Expanded experiment workspace") : undefined} className={immersive ? `isolate h-full w-full overflow-hidden bg-[#101315] ${expanded ? "fixed inset-0 z-[100]" : "relative"}` : "border border-border bg-background"}>
       <div className={immersive ? "hidden" : "flex flex-wrap items-center gap-2 border-b border-border p-3"}>
         <button className={button} type="button" aria-pressed={playing && !reduced} disabled={reduced || error} onClick={togglePlayback}>{playing && !reduced ? (th ? "หยุดชั่วคราว" : "Pause") : (th ? "เล่น" : "Play")}</button>
         <button className={button} type="button" onClick={() => { onReset?.(); setValues(normalizeValues(schema, null)); setPlaying(false); setResetToken((token) => token + 1); }}>{th ? "รีเซ็ต" : "Reset"}</button>
