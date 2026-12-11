@@ -1,4 +1,5 @@
 import { MAX_PARTICLES, PARTICLE_STEP, MAX_SUBSTEPS, boundedCount, seededRandom, SpatialHash } from "./pool";
+import { normalizeForce, prepareForce, accumulateForce, limitAcceleration, type ForceType, type ForceConfig, type ForceSource } from "./forces";
 import { targetPoint3D, rotatedTarget, type Shape, type Dimension } from "./formation";
 export type { Shape, Dimension } from "./formation";
 import type { Parameter } from "../../core/parameters";
@@ -20,17 +21,21 @@ export const particleSchema:readonly Parameter[]=[
   {id:"count",kind:"range",label:{en:"Particles",th:"จำนวนอนุภาค"},min:100,max:MAX_PARTICLES,step:100,initial:1000},
   {id:"renderBackend",kind:"select",label:{en:"Render backend",th:"ระบบแสดงผล"},initial:"auto",options:[option("auto","Auto / WebGL2","อัตโนมัติ / WebGL2"),option("canvas","Canvas 2D","Canvas 2D")]},
   {id:"renderQuality",kind:"select",label:{en:"Particle quality",th:"คุณภาพอนุภาค"},initial:"auto",options:[option("auto","Auto","อัตโนมัติ"),option("low","Low (5,000)","ต่ำ (5,000)"),option("balanced","Balanced (15,000)","สมดุล (15,000)"),option("high","High (30,000)","สูง (30,000)")]},
-  {id:"mode",kind:"select",label:{en:"Pointer force",th:"แรงจากตัวชี้"},initial:"repel",options:[option("attract","Attract","ดึงดูด"),option("repel","Repel","ผลัก")]},
+  {id:"mode",kind:"select",label:{en:"Pointer force",th:"แรงจากตัวชี้"},initial:"repel",options:[option("attract","Attract","ดึงดูด"),option("repel","Repel","ผลัก"),option("vortex","Vortex","แรงหมุน"),option("turbulence","Turbulence","แรงปั่นป่วน"),option("wind","Directional wind","แรงลมตามทิศ"),option("gravity","Local gravity","แรงดึงดูดแบบแรงโน้มถ่วง")]},
   {id:"force",kind:"range",label:{en:"Force strength",th:"ความแรง"},min:0.1,max:3,step:0.1,initial:1.5},
   {id:"radius",kind:"range",label:{en:"Influence radius",th:"รัศมีอิทธิพล"},min:0.05,max:0.5,step:0.025,initial:0.2},
-  {id:"spring",kind:"range",label:{en:"Shape cohesion",th:"แรงคืนรูป"},min:1,max:20,step:1,initial:8},
+  {id:"forceFalloff",kind:"select",label:{en:"Force falloff",th:"รูปแบบการลดแรง"},initial:"linear",options:[option("linear","Linear","เชิงเส้น"),option("smooth","Smooth","นุ่มนวล"),option("quadratic","Quadratic","กำลังสอง"),option("constant","Constant","คงที่")]},
+  {id:"forceAzimuth",kind:"range",label:{en:"Force azimuth (°)",th:"มุมทิศแรง (°)"},min:0,max:360,step:5,initial:0},
+  {id:"forceElevation",kind:"range",label:{en:"Force elevation (°)",th:"มุมยกแรง (°)"},min:-90,max:90,step:5,initial:0},
+  {id:"centralGravity",kind:"range",label:{en:"Central gravity",th:"แรงโน้มถ่วงศูนย์กลาง"},min:0,max:3,step:0.1,initial:0},
+  {id:"spring",kind:"range",label:{en:"Shape cohesion",th:"แรงคืนรูป"},min:0,max:20,step:1,initial:8},
   {id:"damping",kind:"range",label:{en:"Damping",th:"แรงหน่วง"},min:1,max:10,step:0.5,initial:4},
   {id:"speed",kind:"range",label:{en:"Rotation speed",th:"ความเร็วหมุน"},min:0,max:2,step:0.1,initial:0.3},
   {id:"size",kind:"range",label:{en:"Particle size",th:"ขนาดอนุภาค"},min:0.5,max:3,step:0.25,initial:1.25},
   {id:"trail",kind:"toggle",label:{en:"Motion trails",th:"รอยการเคลื่อนไหว"},initial:false},
   {id:"palette",kind:"select",label:{en:"Palette",th:"ชุดสี"},initial:"mono",options:[option("mono","Monochrome","ขาวดำ"),option("cyan","Ice cyan","ฟ้า"),option("amber","Amber","อำพัน")]},
 ];
-export type ParticleSettings={shape:Shape;spring:number;damping:number;force:number;radius:number;mode:"attract"|"repel";rotation:number;dimension?:Dimension};
+export type ParticleSettings={shape:Shape;spring:number;damping:number;force:number;radius:number;mode:ForceType;rotation:number;dimension?:Dimension;forceConfig?:ForceConfig;centralGravity?:number;forcePoints?:readonly ForceSource[]};
 export type ParticlePointer=PointerSample & {z?:number};
 const TAU=Math.PI*2;
 export function targetPoint(shape:Shape,i:number,count:number,rotation=0):[number,number]{
@@ -51,6 +56,8 @@ export class ParticleField {
   private targetCount=0;
   private targetDimension:Dimension="2d";
   private accumulator=0;
+  private simulationTime=0;
+  private readonly acceleration={x:0,y:0,z:0};
   private readonly phase:Float32Array;
   private readonly grid=new SpatialHash();
   x:Float32Array; y:Float32Array; z:Float32Array; vx:Float32Array; vy:Float32Array; vz:Float32Array;
@@ -91,19 +98,22 @@ export class ParticleField {
       const p=rotatedTarget(this.baseX[i],this.baseY[i],this.baseZ[i],angle,dimension);
       this.x[i]=p.x;this.y[i]=p.y;this.z[i]=p.z;
     }
-    this.vx.fill(0);this.vy.fill(0);this.vz.fill(0);this.accumulator=0;
+    this.vx.fill(0);this.vy.fill(0);this.vz.fill(0);this.accumulator=0;this.simulationTime=0;
   }
   impulse(pointer:ParticlePointer,settings:ParticleSettings){
     if(!pointer.active||![pointer.x,pointer.y,settings.radius,settings.force].every(Number.isFinite)||settings.radius<=0)return;
-    const radius=Math.min(0.5,settings.radius),force=Math.max(0,Math.min(3,settings.force));
+    const dimension=settings.dimension==="3d"?"3d":"2d",cfg=normalizeForce(settings.forceConfig??{type:settings.mode,strength:settings.force,radius:settings.radius});
+    const source=prepareForce({...cfg,x:pointer.x,y:pointer.y,z:pointer.z??0.5},dimension),out=this.acceleration;
     this.grid.rebuild(this.x,this.y,this.count);
-    this.grid.query(this.x,this.y,pointer.x,pointer.y,radius,i=>{
-      const dx=pointer.x-this.x[i],dy=pointer.y-this.y[i],dz=settings.dimension==="3d"?(Number.isFinite(pointer.z)?pointer.z!:0.5)-this.z[i]:0,d=Math.hypot(dx,dy,dz);
-      if(d>=radius)return;
-      const scale=(settings.mode==="attract"?1:-1)*force*(1-d/radius)*0.09;
-      this.vx[i]=Math.max(-2,Math.min(2,this.vx[i]+scale*(d>1e-6?dx/d:Math.cos(this.phase[i]))));
-      this.vy[i]=Math.max(-2,Math.min(2,this.vy[i]+scale*(d>1e-6?dy/d:Math.sin(this.phase[i]))));
-      if(settings.dimension==="3d"&&d>1e-6)this.vz[i]=Math.max(-2,Math.min(2,this.vz[i]+scale*dz/d));
+    this.grid.query(this.x,this.y,source.x,source.y,source.radius,i=>{
+      out.x=out.y=out.z=0;
+      accumulateForce(out,source,this.x[i],this.y[i],this.z[i],this.simulationTime,dimension);
+      if(cfg.type==="repel"&&Math.hypot(source.x-this.x[i],source.y-this.y[i],dimension==="3d"?source.z-this.z[i]:0)<1e-6){
+        out.x=cfg.strength*Math.cos(this.phase[i]);out.y=cfg.strength*Math.sin(this.phase[i]);
+      }
+      this.vx[i]=Math.max(-2,Math.min(2,this.vx[i]+out.x*0.09));
+      this.vy[i]=Math.max(-2,Math.min(2,this.vy[i]+out.y*0.09));
+      this.vz[i]=Math.max(-2,Math.min(2,this.vz[i]+out.z*0.09));
     });
   }
   step(dt:number,settings:ParticleSettings,pointer?:ParticlePointer){
@@ -113,15 +123,24 @@ export class ParticleField {
     const clamp=(v:number,min:number,max:number,fallback:number)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:fallback));
     const spring=clamp(settings.spring,0,20,8),damping=clamp(settings.damping,0,10,4),force=clamp(settings.force,0,3,1.5),radius=clamp(settings.radius,0.05,0.5,0.2);
     const angle=Number.isFinite(settings.rotation)?settings.rotation:0,c=Math.cos(angle),s=Math.sin(angle);
-    const drag=Math.exp(-damping*PARTICLE_STEP),h=PARTICLE_STEP,active=pointer?.active&&Number.isFinite(pointer.x)&&Number.isFinite(pointer.y);
+    const drag=Math.exp(-damping*PARTICLE_STEP),h=PARTICLE_STEP;
+    const fields=(settings.forcePoints??[]).slice(0,8).map(p=>prepareForce(p,dimension)).filter(p=>p.strength>0);
+    const central=clamp(settings.centralGravity??0,0,3,0);
+    if(central>0)fields.push(prepareForce({type:"gravity",strength:central,radius:1,falloff:"smooth",azimuth:0,elevation:0,x:0.5,y:0.5,z:0.5},dimension));
+    if(pointer?.active&&Number.isFinite(pointer.x)&&Number.isFinite(pointer.y)){
+      const cfg=normalizeForce(settings.forceConfig??{type:settings.mode,strength:force,radius});
+      fields.push(prepareForce({...cfg,x:pointer.x,y:pointer.y,z:pointer.z??0.5},dimension));
+    }
+    const out=this.acceleration;
     for(let sub=0;this.accumulator+1e-10>=h&&sub<MAX_SUBSTEPS;sub++){
-      this.accumulator=Math.max(0,this.accumulator-h);
+      this.accumulator=Math.max(0,this.accumulator-h);this.simulationTime+=h;
       for(let i=0;i<this.count;i++){
         const tx=0.5+this.baseX[i]*c+(dimension==="3d"?this.baseZ[i]*s:-this.baseY[i]*s),ty=0.5+(dimension==="3d"?this.baseY[i]:this.baseX[i]*s+this.baseY[i]*c),tz=dimension==="3d"?0.5-this.baseX[i]*s+this.baseZ[i]*c:0.5;
         let ax=(tx-this.x[i])*spring,ay=(ty-this.y[i])*spring,az=(tz-this.z[i])*spring;
-        if(active&&pointer){
-          const dx=pointer.x-this.x[i],dy=pointer.y-this.y[i],dz=dimension==="3d"?(Number.isFinite(pointer.z)?pointer.z!:0.5)-this.z[i]:0,d2=dx*dx+dy*dy+dz*dz;
-          if(d2>1e-12&&d2<radius*radius){const d=Math.sqrt(d2),scale=(settings.mode==="attract"?1:-1)*force*(1-d/radius)/d;ax+=dx*scale;ay+=dy*scale;az+=dz*scale;}
+        if(fields.length){
+          out.x=out.y=out.z=0;
+          for(let j=0;j<fields.length;j++)accumulateForce(out,fields[j],this.x[i],this.y[i],this.z[i],this.simulationTime,dimension);
+          limitAcceleration(out);ax+=out.x;ay+=out.y;az+=out.z;
         }
         this.vx[i]=Math.max(-2,Math.min(2,(this.vx[i]+ax*h)*drag));
         this.vy[i]=Math.max(-2,Math.min(2,(this.vy[i]+ay*h)*drag));

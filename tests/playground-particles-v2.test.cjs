@@ -169,3 +169,44 @@ test("P04 renderer separates navigation from force and supports camera reset whi
     r.draw(frame);assert.equal(Number(canvas.dataset.cameraYaw),24);assert.equal(canvas.dataset.particleCount,"1000");
   }finally{r.dispose();}
 });
+
+const {FORCE_TYPES,normalizeForce,prepareForce,accumulateForce,falloffWeight,limitAcceleration}=load(root+"/forces.ts");
+const source={type:"attract",strength:2,radius:0.5,falloff:"linear",azimuth:0,elevation:90,x:0.5,y:0.5,z:0.5};
+function vector(type,position={x:0.6,y:0.5,z:0.6},dimension="3d",overrides={}){
+  const out={x:0,y:0,z:0};accumulateForce(out,prepareForce({...source,type,...overrides},dimension),position.x,position.y,position.z,0.2,dimension);return out;
+}
+test("P05 all six fields finite, correct direction, bounded radius and 2D compatibility",()=>{
+  assert.equal(FORCE_TYPES.length,6);
+  for(const type of FORCE_TYPES){const v=vector(type);assert.ok(Object.values(v).every(Number.isFinite));assert.deepEqual(vector(type,{x:1,y:1,z:1}),{x:0,y:0,z:0});assert.equal(vector(type,undefined,"2d").z,0);}
+  assert.ok(vector("attract").x<0&&vector("attract").z<0);
+  assert.ok(vector("repel").x>0&&vector("repel").z>0);
+  assert.ok(vector("gravity").z<0);assert.ok(vector("wind").z>0);
+  assert.ok(vector("vortex").y>0);
+  assert.notDeepEqual(vector("turbulence"),{x:0,y:0,z:0});
+});
+test("P05 falloff, input sanitization and summed acceleration cap",()=>{
+  assert.equal(falloffWeight(1,"constant"),0);assert.equal(falloffWeight(0.5,"linear"),0.5);
+  assert.equal(falloffWeight(0.5,"quadratic"),0.25);assert.equal(falloffWeight(0.5,"smooth"),0.5);
+  assert.equal(normalizeForce({strength:999,radius:NaN,type:"bad"}).strength,3);
+  assert.equal(normalizeForce({radius:NaN}).radius,0.2);
+  const out={x:100,y:100,z:100};limitAcceleration(out);assert.ok(Math.abs(Math.hypot(out.x,out.y,out.z)-12)<1e-8);
+});
+test("P05 fields drive actual XYZ velocities and fixed-step turbulence is reproducible",()=>{
+  const a=new ParticleField(1000,"sphere",1,"3d"),b=new ParticleField(1000,"sphere",1,"3d");
+  const s={...settings,dimension:"3d",spring:0,damping:0,forcePoints:[{...source,type:"turbulence",radius:1}]};
+  for(let i=0;i<30;i++)a.step(1/60,s);for(let i=0;i<60;i++)b.step(1/120,s);
+  assert.deepEqual(a.z,b.z);assert.deepEqual(a.vz,b.vz);assert.ok(a.vz.some(v=>Math.abs(v)>0.01));
+});
+test("P05 central gravity acts without pointer and zero-strength field is inert",()=>{
+  const a=new ParticleField(100,"sphere",1,"3d"),b=new ParticleField(100,"sphere",1,"3d");
+  const s={...settings,dimension:"3d",spring:0,damping:0,centralGravity:2};
+  const d=Math.hypot(a.x[0]-0.5,a.y[0]-0.5,a.z[0]-0.5);a.step(0.05,s);
+  assert.ok(Math.hypot(a.x[0]-0.5,a.y[0]-0.5,a.z[0]-0.5)<d);
+  b.step(0.05,{...s,centralGravity:0,forcePoints:[{...source,strength:0}]});assert.ok(b.vz.every(v=>v===0));
+});
+test("P05 30k particles under overlapping strong fields stay within velocity/world bounds",()=>{
+  const f=new ParticleField(MAX_PARTICLES,"cube",1,"3d"),points=Array.from({length:8},(_,i)=>({...source,type:FORCE_TYPES[i%6],strength:3,radius:1}));
+  for(let i=0;i<8;i++)f.step(0.05,{...settings,dimension:"3d",shape:"cube",forcePoints:points,centralGravity:3});
+  for(const a of [f.x,f.y,f.z])assert.ok(a.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
+  for(const a of [f.vx,f.vy,f.vz])assert.ok(a.every(v=>Number.isFinite(v)&&Math.abs(v)<=2));
+});

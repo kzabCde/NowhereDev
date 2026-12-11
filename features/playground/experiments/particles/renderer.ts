@@ -2,6 +2,7 @@ import { paletteFor, alpha } from "../../core/colors";
 import type { PointerSample, RendererFactory } from "../../core/runtime";
 import { ParticleField, type ParticleSettings, type Shape, type Dimension } from "./model";
 import { cameraFromValues, cameraGesture, cameraNavigationEnabled, wrapYaw } from "./camera";
+import { forceFromValues } from "./forces";
 import { ProjectedParticles, screenToWorld } from "./projection";
 import { createGpuParticles, particleCount, type GpuParticles, type ParticleStatus } from "./gpu";
 export function createParticleRenderer(report?:(status:ParticleStatus)=>void):RendererFactory{return canvas=>{
@@ -40,7 +41,8 @@ export function createParticleRenderer(report?:(status:ParticleStatus)=>void):Re
       if(canvas.dataset){canvas.dataset.cameraYaw=String(camera.yaw);canvas.dataset.cameraPitch=String(camera.pitch);canvas.dataset.cameraZoom=String(camera.zoom);canvas.dataset.cameraProjection=camera.projection;canvas.dataset.cameraPanX=String(camera.panX);canvas.dataset.cameraPanY=String(camera.panY);}
       const worldPointer=(sample:PointerSample)=>({...sample,...screenToWorld(sample.x,sample.y,dimension,width,height,camera)});
       rotation=(rotation+dt*Number(values.speed))%(Math.PI*2);
-      const settings:ParticleSettings={shape,dimension,spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:values.mode==="attract"?"attract":"repel",rotation};
+      const forceConfig=forceFromValues(values);
+      const settings:ParticleSettings={shape,dimension,forceConfig,centralGravity:Number(values.centralGravity??0),spring:Number(values.spring),damping:Number(values.damping),force:Number(values.force),radius:Number(values.radius),mode:forceConfig.type,rotation};
       if(pending.length){for(const sample of pending)field.impulse(worldPointer(sample),settings);if(dt===0)field.step(1/60,settings);pending=[];}
       if(dt>0)field.step(dt,settings,pointer?worldPointer(pointer):undefined);
       const colors=paletteFor("particles",values),r=Number(values.size);

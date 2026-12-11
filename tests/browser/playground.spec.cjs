@@ -478,3 +478,17 @@ test("P04 two-pointer pinch in pan mode updates camera and cancels cleanly",asyn
   await shell.getByRole("button",{name:"Interact at center"}).click();
   await expect(canvas).toHaveAttribute("data-camera-zoom",zoom);
 });
+
+test("P05 force fields and central gravity work with 3D camera and paused step",async({page})=>{
+  const {shell,canvas}=await open(page,"particles");
+  await shell.getByLabel("Spatial dimension",{exact:true}).selectOption("3d");
+  await shell.getByLabel("Pointer force",{exact:true}).selectOption("vortex");
+  await shell.getByLabel("Force falloff",{exact:true}).selectOption("quadratic");
+  await shell.getByRole("slider",{name:"Force elevation (°)",exact:true}).fill("90");
+  await shell.getByRole("slider",{name:"Central gravity",exact:true}).fill("2");
+  await shell.getByRole("button",{name:"Interact at center"}).click();
+  await shell.getByRole("button",{name:"Step particles",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-particle-dimension","3d");
+  await expect(canvas).toHaveAttribute("data-particle-count","1000");
+  await expect(shell.getByLabel("Pointer force",{exact:true})).toHaveValue("vortex");
+});
