@@ -10,38 +10,71 @@ function load(name){
 }
 const {videoFormat,extension,exportName,pngBlob,recordCanvas,canRecord,MAX_RECORDING_BYTES}=load("export");
 const {canvasSize,frameInterval,MAX_PIXELS}=load("runtime");
-test("video format negotiation and filename extensions are truthful",()=>{
-  assert.equal(videoFormat(t=>t.includes("vp8")),"video/webm;codecs=vp8");
+function box(type,payload){
+  const data=Buffer.alloc(8+payload.length);data.writeUInt32BE(data.length,0);data.write(type,4,4,"ascii");Buffer.from(payload).copy(data,8);return data;
+}
+const validMp4=Buffer.concat([box("ftyp",Buffer.from("isom0000")),box("moov",Buffer.from("meta")),box("mdat",Buffer.from("frames"))]);
+const {isMp4,MP4_FORMATS}=load("export");
+test("only native MP4 is negotiated, H.264 preferred, WebM rejected",()=>{
+  assert.equal(videoFormat(()=>true),MP4_FORMATS[0]);
   assert.equal(videoFormat(t=>t==="video/mp4"),"video/mp4");
+  assert.equal(videoFormat(t=>t.includes("webm")),undefined);
   assert.equal(videoFormat(()=>false),undefined);
-  assert.equal(extension("video/mp4"),"mp4");assert.equal(extension("video/webm;codecs=vp8"),"webm");
-  assert.match(exportName("a/b","png"),/^nowheredev-a-b-.*\.png$/);
+  assert.equal(extension("video/mp4;codecs=avc1"),"mp4");
+  assert.throws(()=>extension("video/webm;codecs=vp8"),/not-mp4/);
+  assert.match(exportName("a/b","mp4"),/^nowheredev-a-b-.*\.mp4$/);
+});
+test("MP4 structural validation accepts ordinary/fragmented containers and rejects mislabeled or incomplete blobs",async()=>{
+  assert.equal(await isMp4(new Blob([validMp4],{type:"video/mp4"})),true);
+  assert.equal(await isMp4(new Blob([box("ftyp",Buffer.from("isom0000")),box("moov",Buffer.from("meta")),box("moof",Buffer.from("frag")),box("mdat",Buffer.from("frames"))])),true);
+  assert.equal(await isMp4(new Blob([Buffer.alloc(40,0x1a)],{type:"video/mp4"})),false);
+  assert.equal(await isMp4(new Blob([validMp4.subarray(0,validMp4.length-1)])),false);
+  assert.equal(await isMp4(new Blob([box("ftyp",Buffer.from("isom0000")),box("moov",Buffer.from("meta"))])),false);
 });
 test("PNG export resolves actual blob and rejects missing data",async()=>{
   const blob=new Blob(["png"],{type:"image/png"});
   assert.equal(await pngBlob({toBlob(cb,mime){assert.equal(mime,"image/png");cb(blob);}}),blob);
   await assert.rejects(()=>pngBlob({toBlob(cb){cb(null);}}),/png-empty/);
 });
-function mock(){
-  let instance,stopped=0;
+function mock(support=m=>m.startsWith("video/mp4"),rejectFirst=false){
+  let instance,stopped=0,created=0,captured=0;
   const old=globalThis.MediaRecorder;
   globalThis.MediaRecorder=class{
-    static isTypeSupported(m){return m.includes("vp8");}
-    constructor(stream,options){this.stream=stream;this.mimeType=options.mimeType;this.state="inactive";instance=this;}
+    static isTypeSupported(m){return support(m);}
+    constructor(stream,options){created++;if(rejectFirst&&created===1)throw Error("encoder");this.stream=stream;this.mimeType=options.mimeType;this.state="inactive";instance=this;}
     start(){this.state="recording";}
     stop(){this.state="inactive";this.onstop?.();}
   };
-  const canvas={captureStream(fps){assert.equal(fps,30);return {getTracks:()=>[{stop:()=>stopped++}]};}};
-  return {canvas,get instance(){return instance;},get stopped(){return stopped;},restore(){if(old===undefined)delete globalThis.MediaRecorder;else globalThis.MediaRecorder=old;}};
+  const canvas={captureStream(fps){captured++;assert.equal(fps,30);return {getTracks:()=>[{stop:()=>stopped++}]};}};
+  return {canvas,get instance(){return instance;},get stopped(){return stopped;},get captured(){return captured;},restore(){if(old===undefined)delete globalThis.MediaRecorder;else globalThis.MediaRecorder=old;}};
 }
-test("recording stop creates video blob and releases video track exactly once",()=>{
-  const m=mock();let result,errors=0;
+test("native recording stop yields validated MP4 and releases track exactly once",async()=>{
+  const m=mock();let errors=0;
   try{
     assert.equal(canRecord(m.canvas),true);
-    const session=recordCanvas(m.canvas,b=>result=b,()=>errors++);
-    m.instance.ondataavailable({data:new Blob(["frames"])});
-    session.stop();session.cancel();
-    assert.equal(result.size,6);assert.match(result.type,/video\/webm/);assert.equal(errors,0);assert.equal(m.stopped,1);
+    let session;const result=new Promise(resolve=>{session=recordCanvas(m.canvas,resolve,()=>errors++);});
+    m.instance.ondataavailable({data:new Blob([validMp4])});
+    session.stop();const blob=await result;session.cancel();
+    assert.equal(blob.size,validMp4.length);assert.equal(blob.type,"video/mp4");assert.equal(errors,0);assert.equal(m.stopped,1);
+  }finally{m.restore();}
+});
+test("WebM-only browsers cannot capture and MP4 constructor can fall back to another MP4 option",async()=>{
+  const unsupported=mock(m=>m.includes("webm"));
+  try{assert.equal(canRecord(unsupported.canvas),false);assert.throws(()=>recordCanvas(unsupported.canvas,()=>{},()=>{}),/unsupported-mp4/);assert.equal(unsupported.captured,0);}
+  finally{unsupported.restore();}
+  const m=mock(undefined,true);
+  try{const session=recordCanvas(m.canvas,()=>{},()=>{});assert.equal(m.instance.mimeType,MP4_FORMATS[1]);session.cancel();assert.equal(m.stopped,1);}
+  finally{m.restore();}
+});
+test("mislabeled recording rejected and cancellation during async validation suppresses download",async()=>{
+  const m=mock();let results=0;
+  try{
+    let session;const rejected=new Promise(resolve=>{session=recordCanvas(m.canvas,()=>results++,resolve);});
+    m.instance.ondataavailable({data:new Blob([Buffer.alloc(40,0x1a)])});session.stop();await rejected;
+    assert.equal(results,0);
+    const second=recordCanvas(m.canvas,()=>results++,()=>results++);
+    m.instance.ondataavailable({data:new Blob([validMp4])});second.stop();second.cancel();
+    await new Promise(resolve=>setImmediate(resolve));assert.equal(results,0);assert.equal(m.stopped,2);
   }finally{m.restore();}
 });
 test("cancel discards recording and byte limit fails safely",()=>{
